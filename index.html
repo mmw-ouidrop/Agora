@@ -1,0 +1,1458 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agora — Propositions & Sessions Collaboratives</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-alt: #f0f2f6;
+      --text: #14181f;
+      --muted: #5c6575;
+      --border: #e1e5ec;
+      --primary: #1f4e78;
+      --primary-hover: #173c5c;
+      --primary-soft: #eaf1f8;
+      --success: #1b6b43;
+      --success-soft: #e6f4ec;
+      --warn: #8a5300;
+      --warn-soft: #fff4e0;
+      --danger: #9e2a2b;
+      --danger-soft: #fdecec;
+      --radius: 12px;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 6px 18px rgba(15, 23, 42, 0.04);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    header.topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .topbar-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 14px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.1rem;
+    }
+
+    .brand-badge {
+      background: var(--primary);
+      color: #fff;
+      padding: 4px 9px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      letter-spacing: 0.04em;
+    }
+
+    .user-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .code-pill {
+      background: var(--primary-soft);
+      color: var(--primary);
+      border: 1px solid #c7d9ea;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    button, input, select, textarea {
+      font-family: inherit;
+      font-size: 0.94rem;
+    }
+
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 8px 13px;
+      border-radius: 8px;
+      font-weight: 500;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    button:hover:not(:disabled) {
+      background: var(--surface-alt);
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    button.primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+    }
+
+    button.active-toggle {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      padding: 9px 11px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    textarea {
+      min-height: 82px;
+      resize: vertical;
+    }
+
+    .container {
+      max-width: 1240px;
+      margin: 22px auto;
+      padding: 0 20px 60px;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 310px 1fr;
+      gap: 22px;
+      align-items: start;
+    }
+
+    @media (max-width: 920px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .session-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 10px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .session-item:hover {
+      border-color: #b7c6d8;
+      background: #fafbfd;
+    }
+
+    .session-item.active {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
+    .badge-open { background: var(--success-soft); color: var(--success); }
+    .badge-readonly { background: var(--warn-soft); color: var(--warn); }
+    .badge-closed { background: var(--danger-soft); color: var(--danger); }
+    .badge-accepted { background: var(--success-soft); color: var(--success); }
+    .badge-rejected { background: var(--danger-soft); color: var(--danger); }
+    .badge-pending { background: var(--surface-alt); color: var(--muted); }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 14px 0 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+
+    .toolbar-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .proposal-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      margin-bottom: 14px;
+      background: var(--surface);
+    }
+
+    .proposal-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
+
+    .proposal-meta {
+      color: var(--muted);
+      font-size: 0.84rem;
+    }
+
+    .proposal-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    /* Vue simplifiée : texte pleine largeur */
+    .simple-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      margin-bottom: 14px;
+      background: var(--surface);
+      cursor: pointer;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .simple-card:hover {
+      border-color: var(--primary);
+    }
+
+    .simple-top-hint {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .simple-title {
+      width: 100%;
+      margin: 0 0 8px;
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .simple-content {
+      width: 100%;
+      margin: 0;
+      color: var(--text);
+      white-space: pre-line;
+    }
+
+    .simple-actions-drawer {
+      width: 100%;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px dashed var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .comments-box {
+      margin-top: 12px;
+      padding-left: 14px;
+      border-left: 2px solid #d5dde8;
+    }
+
+    .comment-item {
+      background: var(--surface-alt);
+      border-radius: 8px;
+      padding: 8px 11px;
+      margin-bottom: 8px;
+      font-size: 0.9rem;
+    }
+
+    .alert {
+      padding: 11px 14px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+      font-size: 0.92rem;
+    }
+
+    .alert-info { background: var(--primary-soft); color: var(--primary); }
+    .alert-error { background: var(--danger-soft); color: var(--danger); }
+    .alert-success { background: var(--success-soft); color: var(--success); }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 540px;
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.2);
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+
+    .field { margin-bottom: 12px; }
+    .field label {
+      display: block;
+      font-size: 0.86rem;
+      font-weight: 600;
+      margin-bottom: 5px;
+    }
+
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    @media (max-width: 560px) {
+      .row-2 { grid-template-columns: 1fr; }
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-badge">AGORA</span>
+        <span>Espace de Propositions & Sessions</span>
+      </div>
+      <div class="user-bar" id="userBar"></div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="bannerBox"></div>
+
+    <div class="layout">
+      <aside class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+          <h2 style="margin:0; font-size:1.05rem;">Sessions</h2>
+          <button class="primary" id="btnOpenNewSession">+ Nouvelle</button>
+        </div>
+        <div id="sessionsList"></div>
+      </aside>
+
+      <section>
+        <div class="tabs">
+          <button id="tabSession" class="active-toggle">Session active</button>
+          <button id="tabContributions">Mes contributions</button>
+        </div>
+
+        <div id="sessionView"></div>
+        <div id="contributionsView" style="display:none;"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Modal Connexion / Inscription / Profil -->
+  <div class="modal-backdrop" id="authModal">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+        <h3 style="margin:0;" id="authModalTitle">Connexion & Profil</h3>
+        <button onclick="closeModal('authModal')">✕</button>
+      </div>
+      <div id="authModalBody"></div>
+    </div>
+  </div>
+
+  <!-- Modal Session (Création / Paramétrage Maître) -->
+  <div class="modal-backdrop" id="sessionModal">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+        <h3 style="margin:0;" id="sessionModalTitle">Nouvelle session</h3>
+        <button onclick="closeModal('sessionModal')">✕</button>
+      </div>
+      <form id="sessionForm">
+        <div class="field">
+          <label for="sessionTitleInput">Titre du sujet *</label>
+          <input id="sessionTitleInput" required placeholder="Ex. Organisation du séminaire annuel" />
+        </div>
+        <div class="field">
+          <label for="sessionDescInput">Consignes & contexte</label>
+          <textarea id="sessionDescInput" placeholder="Précisez les attentes, critères ou contraintes..."></textarea>
+        </div>
+        <div class="row-2" id="sessionStatusRow" style="display:none;">
+          <div class="field">
+            <label for="sessionStatusInput">Statut de la session</label>
+            <select id="sessionStatusInput">
+              <option value="open">Ouverte (propositions + votes + commentaires)</option>
+              <option value="readonly">Lecture seule (votes + commentaires)</option>
+              <option value="closed">Clôturée / Archivée</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label><input type="checkbox" id="sessionBlindInput" style="width:auto; margin-right:6px;" />Mode aveugle (masquer les propositions des autres tant que non révélées)</label>
+        </div>
+        <div class="field">
+          <label><input type="checkbox" id="sessionAnonInput" style="width:auto; margin-right:6px;" />Anonymiser les auteurs pour les participants</label>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+          <button type="button" onclick="closeModal('sessionModal')">Annuler</button>
+          <button type="submit" class="primary">Enregistrer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Nouvelle / Édition Proposition -->
+  <div class="modal-backdrop" id="proposalModal">
+    <div class="modal">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+        <h3 style="margin:0;" id="proposalModalTitle">Nouvelle proposition</h3>
+        <button onclick="closeModal('proposalModal')">✕</button>
+      </div>
+      <form id="proposalForm">
+        <div class="field">
+          <label for="proposalTitleInput">Titre de la proposition *</label>
+          <input id="proposalTitleInput" required placeholder="Titre clair et synthétique" />
+        </div>
+        <div class="field">
+          <label for="proposalCategoryInput">Catégorie</label>
+          <input id="proposalCategoryInput" value="Général" placeholder="Ex. Organisation, Budget, Technique..." />
+        </div>
+        <div class="field" id="proposalStatusField" style="display:none;">
+          <label for="proposalStatusInput">Statut (Maître de session)</label>
+          <select id="proposalStatusInput">
+            <option value="pending">En attente / À discuter</option>
+            <option value="accepted">Retenue</option>
+            <option value="rejected">Écartée</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="proposalContentInput">Description détaillée *</label>
+          <textarea id="proposalContentInput" required placeholder="Décrivez votre idée, son intérêt et sa mise en œuvre..."></textarea>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+          <button type="button" onclick="closeModal('proposalModal')">Annuler</button>
+          <button type="submit" class="primary">Valider</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Renseignez ici l'URL de déploiement "Web app" de votre Google Apps Script (/exec).
+     * Laissez vide pour fonctionner en mode démo local automatique si vous ouvrez ce fichier seul.
+     */
+    const API_URL = "https://script.google.com/macros/s/AKfycbyBeJZ7wFXCJtqsUcOSXRVaupDJnOjA3Gak9Gohkem3aRD9eco50hHar6HcjmaRLyS0/exec";
+
+    const STORAGE_CODE_KEY = "agora_user_code";
+
+    const state = {
+      currentUser: null,
+      sessions: [],
+      selectedSessionId: null,
+      activeTab: "session",
+      simplifiedView: false,
+      oneByOneIndex: 0,
+      expandedSimpleIds: {},
+      filterStatus: "all",
+      sortBy: "recent",
+      editingSessionId: null,
+      editingProposalId: null,
+      banner: null
+    };
+
+    const DEMO_STORAGE_KEY = "agora_demo_state_v1";
+
+    function createInitialDemoState() {
+      const u1 = { id: "usr_demo1", code: "AG-7K4-M9P", firstName: "Camille", lastName: "Laurent", createdAt: new Date().toISOString() };
+      const u2 = { id: "usr_demo2", code: "AG-3R8-V2X", firstName: "Lucas", lastName: "Moreau", createdAt: new Date().toISOString() };
+      return {
+        currentUser: u1,
+        users: [u1, u2],
+        sessions: [
+          {
+            id: "ses_demo1",
+            title: "Amélioration des réunions d'équipe hebdomadaires",
+            description: "Partagez vos idées pour rendre nos points d'équipe plus courts, plus clairs et orientés décisions.",
+            masterId: u1.id,
+            masterName: "Camille Laurent",
+            status: "open",
+            blindMode: false,
+            anonymousAuthors: false,
+            createdAt: new Date().toISOString(),
+            proposals: [
+              {
+                id: "prp_1",
+                sessionId: "ses_demo1",
+                authorId: u2.id,
+                authorName: "Lucas Moreau",
+                title: "Ordre du jour envoyé 24h avant",
+                content: "Chaque participant ajoute ses sujets dans un document partagé la veille avant 17h. Les points sans ordre du jour sont reportés.",
+                category: "Organisation",
+                status: "accepted",
+                votesCount: 2,
+                votedByMe: true,
+                comments: [
+                  { id: "cmt_1", proposalId: "prp_1", sessionId: "ses_demo1", authorId: u1.id, authorName: "Camille Laurent", content: "Très efficace pour éviter les tours de table interminables.", createdAt: new Date().toISOString() }
+                ],
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString()
+              },
+              {
+                id: "prp_2",
+                sessionId: "ses_demo1",
+                authorId: u1.id,
+                authorName: "Camille Laurent",
+                title: "Timeboxing strict de 5 minutes par sujet",
+                content: "Si un sujet dépasse 5 minutes sans décision, on ouvre un créneau dédié dédié avec les personnes concernées plutôt que de retenir tout le monde.",
+                category: "Animation",
+                status: "pending",
+                votesCount: 1,
+                votedByMe: false,
+                comments: [],
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString()
+              }
+            ]
+          }
+        ]
+      };
+    }
+
+    function loadDemoDb() {
+      const raw = localStorage.getItem(DEMO_STORAGE_KEY);
+      if (raw) {
+        try { return JSON.parse(raw); } catch (e) {}
+      }
+      const initial = createInitialDemoState();
+      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(initial));
+      return initial;
+    }
+
+    function saveDemoDb(db) {
+      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(db));
+    }
+
+    function randomCode(existingCodes) {
+      const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      for (let i = 0; i < 200; i++) {
+        let a = "", b = "";
+        for (let k = 0; k < 3; k++) {
+          a += alphabet[Math.floor(Math.random() * alphabet.length)];
+          b += alphabet[Math.floor(Math.random() * alphabet.length)];
+        }
+        const code = "AG-" + a + "-" + b;
+        if (!existingCodes.includes(code)) return code;
+      }
+      return "AG-" + Date.now().toString().slice(-6);
+    }
+
+    async function apiRequest(action, payload = {}, method = "POST") {
+      if (!API_URL) {
+        return localDemoRequest(action, payload);
+      }
+      const savedCode = (payload.userCode || localStorage.getItem(STORAGE_CODE_KEY) || "").trim().toUpperCase();
+      if (method === "GET") {
+        const url = new URL(API_URL);
+        url.searchParams.set("action", action);
+        if (savedCode) url.searchParams.set("userCode", savedCode);
+        Object.keys(payload).forEach(k => {
+          if (payload[k] !== undefined && payload[k] !== null) {
+            url.searchParams.set(k, String(payload[k]));
+          }
+        });
+        const res = await fetch(url.toString(), { method: "GET" });
+        return await res.json();
+      } else {
+        const res = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(Object.assign({}, payload, { action, userCode: savedCode }))
+        });
+        return await res.json();
+      }
+    }
+
+    function localDemoRequest(action, payload) {
+      const db = loadDemoDb();
+      const code = (payload.userCode || localStorage.getItem(STORAGE_CODE_KEY) || "").trim().toUpperCase();
+      const getUser = () => db.users.find(u => u.code.toUpperCase() === code) || null;
+
+      if (action === "bootstrap") {
+        const u = getUser() || db.currentUser || null;
+        return { ok: true, data: { currentUser: u, sessions: db.sessions } };
+      }
+      if (action === "registerUser") {
+        const existing = db.users.map(u => u.code);
+        const user = {
+          id: "usr_" + Math.random().toString(36).slice(2, 10),
+          code: randomCode(existing),
+          firstName: payload.firstName.trim(),
+          lastName: payload.lastName.trim(),
+          createdAt: new Date().toISOString()
+        };
+        db.users.push(user);
+        db.currentUser = user;
+        saveDemoDb(db);
+        return { ok: true, user, data: { currentUser: user, sessions: db.sessions } };
+      }
+      if (action === "loginByCode") {
+        const found = db.users.find(u => u.code.toUpperCase() === String(payload.userCode || "").trim().toUpperCase());
+        if (!found) return { ok: false, error: "Code de connexion introuvable en mode démo." };
+        db.currentUser = found;
+        saveDemoDb(db);
+        return { ok: true, user: found, data: { currentUser: found, sessions: db.sessions } };
+      }
+      if (action === "updateProfile") {
+        const u = getUser() || db.currentUser;
+        if (!u) return { ok: false, error: "Connexion requise." };
+        u.firstName = payload.firstName.trim();
+        u.lastName = payload.lastName.trim();
+        db.currentUser = u;
+        saveDemoDb(db);
+        return { ok: true, user: u, data: { currentUser: u, sessions: db.sessions } };
+      }
+      if (action === "createSession") {
+        const u = getUser() || db.currentUser;
+        if (!u) return { ok: false, error: "Connectez-vous pour créer une session." };
+        const session = {
+          id: "ses_" + Math.random().toString(36).slice(2, 10),
+          title: payload.title.trim(),
+          description: (payload.description || "").trim(),
+          masterId: u.id,
+          masterName: (u.firstName + " " + u.lastName).trim(),
+          status: "open",
+          blindMode: Boolean(payload.blindMode),
+          anonymousAuthors: Boolean(payload.anonymousAuthors),
+          createdAt: new Date().toISOString(),
+          proposals: []
+        };
+        db.sessions.unshift(session);
+        saveDemoDb(db);
+        return { ok: true, session, data: { currentUser: u, sessions: db.sessions } };
+      }
+      if (action === "updateSession") {
+        const u = getUser() || db.currentUser;
+        const s = db.sessions.find(item => item.id === payload.sessionId);
+        if (!s || s.masterId !== u.id) return { ok: false, error: "Action réservée au maître de session." };
+        s.title = payload.title.trim();
+        s.description = (payload.description || "").trim();
+        s.status = payload.status || s.status;
+        s.blindMode = Boolean(payload.blindMode);
+        s.anonymousAuthors = Boolean(payload.anonymousAuthors);
+        saveDemoDb(db);
+        return { ok: true, session: s, data: { currentUser: u, sessions: db.sessions } };
+      }
+      if (action === "createProposal") {
+        const u = getUser() || db.currentUser;
+        if (!u) return { ok: false, error: "Connectez-vous pour proposer." };
+        const s = db.sessions.find(item => item.id === payload.sessionId);
+        if (!s) return { ok: false, error: "Session introuvable." };
+        const prop = {
+          id: "prp_" + Math.random().toString(36).slice(2, 10),
+          sessionId: s.id,
+          authorId: u.id,
+          authorName: (u.firstName + " " + u.lastName).trim(),
+          title: payload.title.trim(),
+          content: payload.content.trim(),
+          category: (payload.category || "Général").trim(),
+          status: "pending",
+          votesCount: 0,
+          votedByMe: false,
+          comments: [],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+        s.proposals.unshift(prop);
+        saveDemoDb(db);
+        return { ok: true, proposal: prop, data: { currentUser: u, sessions: db.sessions } };
+      }
+      if (action === "updateProposal") {
+        const u = getUser() || db.currentUser;
+        for (const s of db.sessions) {
+          const p = s.proposals.find(item => item.id === payload.proposalId);
+          if (p) {
+            const isMaster = s.masterId === u.id;
+            const isAuthor = p.authorId === u.id;
+            if (!isMaster && !isAuthor) return { ok: false, error: "Modification non autorisée." };
+            p.title = payload.title.trim();
+            p.content = payload.content.trim();
+            p.category = (payload.category || p.category).trim();
+            if (isMaster && payload.status) p.status = payload.status;
+            p.updatedAt = new Date().toISOString();
+            saveDemoDb(db);
+            return { ok: true, proposal: p, data: { currentUser: u, sessions: db.sessions } };
+          }
+        }
+        return { ok: false, error: "Proposition introuvable." };
+      }
+      if (action === "toggleVote") {
+        const u = getUser() || db.currentUser;
+        if (!u) return { ok: false, error: "Connectez-vous pour voter." };
+        for (const s of db.sessions) {
+          const p = s.proposals.find(item => item.id === payload.proposalId);
+          if (p) {
+            p.votedByMe = !p.votedByMe;
+            p.votesCount = Math.max(0, (p.votesCount || 0) + (p.votedByMe ? 1 : -1));
+            saveDemoDb(db);
+            return { ok: true, data: { currentUser: u, sessions: db.sessions } };
+          }
+        }
+        return { ok: false, error: "Proposition introuvable." };
+      }
+      if (action === "addComment") {
+        const u = getUser() || db.currentUser;
+        if (!u) return { ok: false, error: "Connectez-vous pour commenter." };
+        for (const s of db.sessions) {
+          const p = s.proposals.find(item => item.id === payload.proposalId);
+          if (p) {
+            p.comments.push({
+              id: "cmt_" + Math.random().toString(36).slice(2, 10),
+              proposalId: p.id,
+              sessionId: s.id,
+              authorId: u.id,
+              authorName: (u.firstName + " " + u.lastName).trim(),
+              content: payload.content.trim(),
+              createdAt: new Date().toISOString()
+            });
+            saveDemoDb(db);
+            return { ok: true, data: { currentUser: u, sessions: db.sessions } };
+          }
+        }
+        return { ok: false, error: "Proposition introuvable." };
+      }
+      return { ok: false, error: "Action inconnue." };
+    }
+
+    function setBanner(type, message) {
+      state.banner = message ? { type, message } : null;
+      renderBanner();
+    }
+
+    function renderBanner() {
+      const box = document.getElementById("bannerBox");
+      if (!state.banner) {
+        box.innerHTML = "";
+        return;
+      }
+      const cls = state.banner.type === "error" ? "alert-error"
+        : state.banner.type === "success" ? "alert-success" : "alert-info";
+      box.innerHTML = `<div class="alert ${cls}">${escapeHtml(state.banner.message)}</div>`;
+    }
+
+    function applyData(data) {
+      state.currentUser = data.currentUser || null;
+      if (state.currentUser && state.currentUser.code) {
+        localStorage.setItem(STORAGE_CODE_KEY, state.currentUser.code);
+      }
+      state.sessions = data.sessions || [];
+      if (!state.selectedSessionId && state.sessions.length > 0) {
+        state.selectedSessionId = state.sessions[0].id;
+      } else if (state.selectedSessionId && !state.sessions.some(s => s.id === state.selectedSessionId)) {
+        state.selectedSessionId = state.sessions.length > 0 ? state.sessions[0].id : null;
+      }
+      renderAll();
+    }
+
+    async function refreshData() {
+      const savedCode = localStorage.getItem(STORAGE_CODE_KEY) || "";
+      const res = await apiRequest("bootstrap", { userCode: savedCode }, "GET");
+      if (!res.ok) {
+        setBanner("error", res.error || "Erreur de chargement.");
+        return;
+      }
+      applyData(res.data);
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function formatDate(iso) {
+      if (!iso) return "";
+      try {
+        return new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+      } catch (e) {
+        return iso;
+      }
+    }
+
+    function statusLabel(status) {
+      if (status === "open") return { text: "Ouverte", cls: "badge-open" };
+      if (status === "readonly") return { text: "Lecture seule", cls: "badge-readonly" };
+      if (status === "closed") return { text: "Clôturée", cls: "badge-closed" };
+      if (status === "accepted") return { text: "Retenue", cls: "badge-accepted" };
+      if (status === "rejected") return { text: "Écartée", cls: "badge-rejected" };
+      return { text: "En attente", cls: "badge-pending" };
+    }
+
+    function renderTopBar() {
+      const bar = document.getElementById("userBar");
+      if (!API_URL) {
+        const modeTag = `<span class="badge badge-readonly">Mode démo local</span>`;
+        if (!state.currentUser) {
+          bar.innerHTML = `${modeTag}<button class="primary" onclick="openAuthModal('register')">Créer un profil / Connexion</button>`;
+          return;
+        }
+        bar.innerHTML = `
+          ${modeTag}
+          <span><strong>${escapeHtml(state.currentUser.firstName)} ${escapeHtml(state.currentUser.lastName)}</strong></span>
+          <span class="code-pill" title="Code multi-appareil">${escapeHtml(state.currentUser.code)}</span>
+          <button onclick="openAuthModal('profile')">Profil</button>
+          <button onclick="openAuthModal('login')">Changer de code</button>
+        `;
+        return;
+      }
+
+      if (!state.currentUser) {
+        bar.innerHTML = `<button class="primary" onclick="openAuthModal('register')">S'inscrire ou se connecter</button>`;
+        return;
+      }
+
+      bar.innerHTML = `
+        <span><strong>${escapeHtml(state.currentUser.firstName)} ${escapeHtml(state.currentUser.lastName)}</strong></span>
+        <span class="code-pill" title="Code multi-appareil">${escapeHtml(state.currentUser.code)}</span>
+        <button onclick="openAuthModal('profile')">Profil</button>
+        <button onclick="openAuthModal('login')">Autre appareil / code</button>
+      `;
+    }
+
+    function renderSessionsList() {
+      const el = document.getElementById("sessionsList");
+      if (state.sessions.length === 0) {
+        el.innerHTML = `<p style="color:var(--muted); font-size:0.9rem;">Aucune session pour le moment. Créez-en une pour démarrer.</p>`;
+        return;
+      }
+
+      el.innerHTML = state.sessions.map(s => {
+        const active = s.id === state.selectedSessionId ? "active" : "";
+        const st = statusLabel(s.status);
+        const isMaster = state.currentUser && state.currentUser.id === s.masterId;
+        return `
+          <div class="session-item ${active}" onclick="selectSession('${escapeHtml(s.id)}')">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+              <strong style="font-size:0.95rem;">${escapeHtml(s.title)}</strong>
+              <span class="badge ${st.cls}">${st.text}</span>
+            </div>
+            <div style="font-size:0.82rem; color:var(--muted);">
+              Maître : ${escapeHtml(s.masterName)} ${isMaster ? "(Vous)" : ""} · ${(s.proposals || []).length} prop.
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function selectSession(sessionId) {
+      state.selectedSessionId = sessionId;
+      state.oneByOneIndex = 0;
+      state.expandedSimpleIds = {};
+      state.activeTab = "session";
+      switchTabUi();
+      renderAll();
+    }
+
+    function getFilteredProposals(session) {
+      let list = (session.proposals || []).slice();
+      if (state.filterStatus !== "all") {
+        list = list.filter(p => p.status === state.filterStatus);
+      }
+      if (state.sortBy === "votes") {
+        list.sort((a, b) => (b.votesCount || 0) - (a.votesCount || 0));
+      } else {
+        list.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      }
+      return list;
+    }
+
+    function renderSessionView() {
+      const view = document.getElementById("sessionView");
+      const session = state.sessions.find(s => s.id === state.selectedSessionId);
+      if (!session) {
+        view.innerHTML = `<div class="card"><p style="margin:0; color:var(--muted);">Sélectionnez une session à gauche ou créez un nouveau sujet.</p></div>`;
+        return;
+      }
+
+      const isMaster = Boolean(state.currentUser && state.currentUser.id === session.masterId);
+      const st = statusLabel(session.status);
+      const canPropose = Boolean(state.currentUser) && (session.status === "open" || isMaster);
+      const canInteract = Boolean(state.currentUser) && session.status !== "closed";
+      const proposals = getFilteredProposals(session);
+
+      if (state.oneByOneIndex >= proposals.length) {
+        state.oneByOneIndex = Math.max(0, proposals.length - 1);
+      }
+
+      const flags = [];
+      if (session.blindMode) flags.push("Mode aveugle actif");
+      if (session.anonymousAuthors) flags.push("Auteurs anonymisés");
+
+      let proposalsHtml = "";
+      if (proposals.length === 0) {
+        proposalsHtml = `<div class="card"><p style="margin:0; color:var(--muted);">Aucune proposition ne correspond aux critères actuels.</p></div>`;
+      } else if (state.simplifiedView) {
+        const currentProp = proposals[state.oneByOneIndex] || proposals[0];
+        const isExpanded = Boolean(state.expandedSimpleIds[currentProp.id]);
+        proposalsHtml = `
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; gap:8px; flex-wrap:wrap;">
+            <span style="font-size:0.88rem; color:var(--muted);">Revue une par une : <strong>${state.oneByOneIndex + 1} / ${proposals.length}</strong></span>
+            <div style="display:flex; gap:8px;">
+              <button onclick="prevOneByOne()" ${state.oneByOneIndex <= 0 ? "disabled" : ""}>← Précédente</button>
+              <button onclick="nextOneByOne(${proposals.length})" ${state.oneByOneIndex >= proposals.length - 1 ? "disabled" : ""}>Suivante →</button>
+            </div>
+          </div>
+          ${renderSimpleCard(currentProp, isExpanded, isMaster, canInteract)}
+        `;
+      } else {
+        proposalsHtml = proposals.map(p => renderFullProposalCard(p, session, isMaster, canInteract)).join("");
+      }
+
+      view.innerHTML = `
+        <div class="card" style="margin-bottom:16px;">
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:10px;">
+            <div>
+              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:6px;">
+                <h1 style="margin:0; font-size:1.35rem;">${escapeHtml(session.title)}</h1>
+                <span class="badge ${st.cls}">${st.text}</span>
+                ${flags.map(f => `<span class="badge badge-pending">${escapeHtml(f)}</span>`).join("")}
+              </div>
+              <div class="proposal-meta">Maître de session : <strong>${escapeHtml(session.masterName)}</strong> · Créée le ${formatDate(session.createdAt)}</div>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:8px;">
+              <button onclick="refreshData()">↻ Actualiser</button>
+              ${isMaster ? `<button onclick="openEditSessionModal('${escapeHtml(session.id)}')">⚙ Paramétrer</button>` : ""}
+              <button class="primary" onclick="openNewProposalModal()" ${canPropose ? "" : "disabled"}>+ Proposer</button>
+            </div>
+          </div>
+          ${session.description ? `<p style="margin:12px 0 0; color:var(--text);">${escapeHtml(session.description)}</p>` : ""}
+
+          <div class="toolbar">
+            <div class="toolbar-group">
+              <button id="btnToggleSimple" class="${state.simplifiedView ? "active-toggle" : ""}" onclick="toggleSimplifiedView()">
+                ${state.simplifiedView ? "✓ Vue simplifiée" : "Vue simplifiée"}
+              </button>
+              <select id="filterStatusSelect" style="width:auto;" onchange="changeFilterStatus(this.value)">
+                <option value="all" ${state.filterStatus === "all" ? "selected" : ""}>Tous les statuts</option>
+                <option value="pending" ${state.filterStatus === "pending" ? "selected" : ""}>En attente</option>
+                <option value="accepted" ${state.filterStatus === "accepted" ? "selected" : ""}>Retenues</option>
+                <option value="rejected" ${state.filterStatus === "rejected" ? "selected" : ""}>Écartées</option>
+              </select>
+            </div>
+            <div class="toolbar-group">
+              <select id="sortBySelect" style="width:auto;" onchange="changeSortBy(this.value)">
+                <option value="recent" ${state.sortBy === "recent" ? "selected" : ""}>Plus récentes</option>
+                <option value="votes" ${state.sortBy === "votes" ? "selected" : ""}>Plus votées</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        ${proposalsHtml}
+      `;
+    }
+
+    function renderSimpleCard(prop, isExpanded, isMaster, canInteract) {
+      const canEdit = Boolean(state.currentUser && (isMaster || state.currentUser.id === prop.authorId));
+      return `
+        <div class="simple-card" role="button" tabindex="0" onclick="toggleSimpleCard('${escapeHtml(prop.id)}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleSimpleCard('${escapeHtml(prop.id)}');}">
+          <div class="simple-top-hint">
+            <span>Cliquez sur la proposition pour afficher les actions</span>
+            <span>${isExpanded ? "Masquer ▲" : "Actions ▼"}</span>
+          </div>
+          <h3 class="simple-title">${escapeHtml(prop.title)}</h3>
+          <p class="simple-content">${escapeHtml(prop.content)}</p>
+          ${isExpanded ? `
+            <div class="simple-actions-drawer" onclick="event.stopPropagation();">
+              <button class="${prop.votedByMe ? "active-toggle" : ""}" onclick="handleVote('${escapeHtml(prop.id)}')" ${canInteract ? "" : "disabled"}>
+                ▲ Voter (${prop.votesCount || 0})
+              </button>
+              ${canEdit ? `<button onclick="openEditProposalModal('${escapeHtml(prop.id)}')">✎ Modifier</button>` : ""}
+              <button onclick="switchToFullForComment('${escapeHtml(prop.id)}')">💬 Commentaires (${(prop.comments || []).length})</button>
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }
+
+    function renderFullProposalCard(prop, session, isMaster, canInteract) {
+      const st = statusLabel(prop.status);
+      const canEdit = Boolean(state.currentUser && (isMaster || state.currentUser.id === prop.authorId));
+      const comments = prop.comments || [];
+
+      return `
+        <article class="proposal-card" id="prop-${escapeHtml(prop.id)}">
+          <div class="proposal-header">
+            <div>
+              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                <h3 style="margin:0; font-size:1.08rem;">${escapeHtml(prop.title)}</h3>
+                <span class="badge ${st.cls}">${st.text}</span>
+                <span class="badge badge-pending">${escapeHtml(prop.category || "Général")}</span>
+              </div>
+              <div class="proposal-meta" style="margin-top:4px;">
+                Par <strong>${escapeHtml(prop.authorName)}</strong> · ${formatDate(prop.createdAt)}
+              </div>
+            </div>
+          </div>
+
+          <p style="margin:8px 0 0; white-space:pre-line;">${escapeHtml(prop.content)}</p>
+
+          <div class="proposal-actions">
+            <button class="${prop.votedByMe ? "active-toggle" : ""}" onclick="handleVote('${escapeHtml(prop.id)}')" ${canInteract ? "" : "disabled"}>
+              ▲ Voter (${prop.votesCount || 0})
+            </button>
+            ${canEdit ? `<button onclick="openEditProposalModal('${escapeHtml(prop.id)}')">✎ Modifier</button>` : ""}
+          </div>
+
+          <div class="comments-box">
+            <div style="font-size:0.86rem; font-weight:600; margin-bottom:8px;">Commentaires (${comments.length})</div>
+            ${comments.map(c => `
+              <div class="comment-item">
+                <div style="font-size:0.8rem; color:var(--muted); margin-bottom:2px;">
+                  <strong>${escapeHtml(c.authorName)}</strong> · ${formatDate(c.createdAt)}
+                </div>
+                <div>${escapeHtml(c.content)}</div>
+              </div>
+            `).join("")}
+
+            ${canInteract ? `
+              <form style="display:flex; gap:8px; margin-top:8px;" onsubmit="handleAddComment(event, '${escapeHtml(prop.id)}')">
+                <input name="commentContent" placeholder="Ajouter un commentaire sous cette proposition..." required />
+                <button type="submit">Publier</button>
+              </form>
+            ` : `<div style="font-size:0.83rem; color:var(--muted); margin-top:6px;">Connectez-vous ou vérifiez que la session n'est pas clôturée pour commenter.</div>`}
+          </div>
+        </article>
+      `;
+    }
+
+    function renderContributionsView() {
+      const el = document.getElementById("contributionsView");
+      if (!state.currentUser) {
+        el.innerHTML = `<div class="card"><p style="margin:0;">Connectez-vous pour consulter l'historique de vos propositions et commentaires.</p></div>`;
+        return;
+      }
+
+      const uid = state.currentUser.id;
+      const myProposals = [];
+      const myComments = [];
+
+      state.sessions.forEach(s => {
+        (s.proposals || []).forEach(p => {
+          if (p.authorId === uid) {
+            myProposals.push({ sessionTitle: s.title, proposal: p });
+          }
+          (p.comments || []).forEach(c => {
+            if (c.authorId === uid) {
+              myComments.push({ sessionTitle: s.title, proposalTitle: p.title, comment: c });
+            }
+          });
+        });
+      });
+
+      el.innerHTML = `
+        <div class="card" style="margin-bottom:16px;">
+          <h2 style="margin:0 0 6px; font-size:1.15rem;">Mes propositions (${myProposals.length})</h2>
+          ${myProposals.length === 0 ? `<p style="color:var(--muted); margin:0;">Vous n'avez encore soumis aucune proposition.</p>` : myProposals.map(item => `
+            <div style="border-top:1px solid var(--border); padding:10px 0;">
+              <div style="font-size:0.82rem; color:var(--muted);">Session : <strong>${escapeHtml(item.sessionTitle)}</strong> · ${formatDate(item.proposal.createdAt)}</div>
+              <div><strong>${escapeHtml(item.proposal.title)}</strong></div>
+              <div style="font-size:0.9rem;">${escapeHtml(item.proposal.content)}</div>
+            </div>
+          `).join("")}
+        </div>
+
+        <div class="card">
+          <h2 style="margin:0 0 6px; font-size:1.15rem;">Mes commentaires (${myComments.length})</h2>
+          ${myComments.length === 0 ? `<p style="color:var(--muted); margin:0;">Vous n'avez encore posté aucun commentaire.</p>` : myComments.map(item => `
+            <div style="border-top:1px solid var(--border); padding:10px 0;">
+              <div style="font-size:0.82rem; color:var(--muted);">Session : <strong>${escapeHtml(item.sessionTitle)}</strong> · Sur : <strong>${escapeHtml(item.proposalTitle)}</strong></div>
+              <div style="font-size:0.92rem; margin-top:3px;">${escapeHtml(item.comment.content)}</div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+    }
+
+    function switchTabUi() {
+      const isSession = state.activeTab === "session";
+      document.getElementById("tabSession").classList.toggle("active-toggle", isSession);
+      document.getElementById("tabContributions").classList.toggle("active-toggle", !isSession);
+      document.getElementById("sessionView").style.display = isSession ? "block" : "none";
+      document.getElementById("contributionsView").style.display = isSession ? "none" : "block";
+    }
+
+    function renderAll() {
+      renderBanner();
+      renderTopBar();
+      renderSessionsList();
+      renderSessionView();
+      renderContributionsView();
+    }
+
+    function toggleSimplifiedView() {
+      state.simplifiedView = !state.simplifiedView;
+      state.oneByOneIndex = 0;
+      state.expandedSimpleIds = {};
+      renderSessionView();
+    }
+
+    function prevOneByOne() {
+      if (state.oneByOneIndex > 0) {
+        state.oneByOneIndex -= 1;
+        state.expandedSimpleIds = {};
+        renderSessionView();
+      }
+    }
+
+    function nextOneByOne(total) {
+      if (state.oneByOneIndex < total - 1) {
+        state.oneByOneIndex += 1;
+        state.expandedSimpleIds = {};
+        renderSessionView();
+      }
+    }
+
+    function toggleSimpleCard(propId) {
+      state.expandedSimpleIds[propId] = !state.expandedSimpleIds[propId];
+      renderSessionView();
+    }
+
+    function switchToFullForComment(propId) {
+      state.simplifiedView = false;
+      renderSessionView();
+      setTimeout(() => {
+        const target = document.getElementById("prop-" + propId);
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 40);
+    }
+
+    function changeFilterStatus(val) {
+      state.filterStatus = val;
+      state.oneByOneIndex = 0;
+      renderSessionView();
+    }
+
+    function changeSortBy(val) {
+      state.sortBy = val;
+      state.oneByOneIndex = 0;
+      renderSessionView();
+    }
+
+    function openModal(id) {
+      document.getElementById(id).classList.add("open");
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove("open");
+    }
+
+    function openAuthModal(mode = "register") {
+      const title = document.getElementById("authModalTitle");
+      const body = document.getElementById("authModalBody");
+
+      if (mode === "profile" && state.currentUser) {
+        title.textContent = "Mon profil & Code multi-appareil";
+        body.innerHTML = `
+          <div class="alert alert-info">
+            Votre code de connexion sur vos autres appareils est : <strong>${escapeHtml(state.currentUser.code)}</strong>
+          </div>
+          <form id="profileForm">
+            <div class="row-2">
+              <div class="field">
+                <label for="profFirstName">Prénom *</label>
+                <input id="profFirstName" required value="${escapeHtml(state.currentUser.firstName)}" />
+              </div>
+              <div class="field">
+                <label for="profLastName">Nom *</label>
+                <input id="profLastName" required value="${escapeHtml(state.currentUser.lastName)}" />
+              </div>
+            </div>
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+              <button type="button" onclick="openAuthModal('login')">Se connecter avec un autre code</button>
+              <button type="submit" class="primary">Mettre à jour</button>
+            </div>
+          </form>
+        `;
+        document.getElementById("profileForm").onsubmit = async (e) => {
+          e.preventDefault();
+          const firstName = document.getElementById("profFirstName").value.trim();
+          const lastName = document.getElementById("profLastName").value.trim();
+          const res = await apiRequest("updateProfile", { firstName, lastName });
+          if (!res.ok) return setBanner("error", res.error);
+          closeModal("authModal");
+          setBanner("success", "Profil mis à jour.");
+          applyData(res.data);
+        };
+        openModal("authModal");
+        return;
+      }
+
+      if (mode === "login") {
+        title.textContent = "Connexion avec votre code";
+        body.innerHTML = `
+          <form id="loginCodeForm">
+            <div class="field">
+              <label for="loginCodeInput">Code de connexion *</label>
+              <input id="loginCodeInput" required placeholder="Ex. AG-7K4-M9P" style="text-transform:uppercase;" />
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:12px;">
+              <button type="button" onclick="openAuthModal('register')">Première visite ? Créer un profil</button>
+              <button type="submit" class="primary">Se connecter</button>
+            </div>
+          </form>
+        `;
+        document.getElementById("loginCodeForm").onsubmit = async (e) => {
+          e.preventDefault();
+          const code = document.getElementById("loginCodeInput").value.trim().toUpperCase();
+          const res = await apiRequest("loginByCode", { userCode: code });
+          if (!res.ok) return setBanner("error", res.error);
+          localStorage.setItem(STORAGE_CODE_KEY, code);
+          closeModal("authModal");
+          setBanner("success", `Connecté avec le code ${code}.`);
+          applyData(res.data);
+        };
+        openModal("authModal");
+        return;
+      }
+
+      title.textContent = "Créer votre profil";
+      body.innerHTML = `
+        <p style="margin-top:0; color:var(--muted); font-size:0.9rem;">
+          Renseignez votre prénom et votre nom : un code unique vous sera attribué pour retrouver votre profil sur vos autres appareils et toutes les sessions.
+        </p>
+        <form id="registerForm">
+          <div class="row-2">
+            <div class="field">
+              <label for="regFirstName">Prénom *</label>
+              <input id="regFirstName" required placeholder="Prénom" />
+            </div>
+            <div class="field">
+              <label for="regLastName">Nom *</label>
+              <input id="regLastName" required placeholder="Nom" />
+            </div>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:12px;">
+            <button type="button" onclick="openAuthModal('login')">J'ai déjà un code</button>
+            <button type="submit" class="primary">Obtenir mon code</button>
+          </div>
+        </form>
+      `;
+      document.getElementById("registerForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const firstName = document.getElementById("regFirstName").value.trim();
+        const lastName = document.getElementById("regLastName").value.trim();
+        const res = await apiRequest("registerUser", { firstName, lastName });
+        if (!res.ok) return setBanner("error", res.error);
+        const generatedCode = res.user && res.user.code;
+        if (generatedCode) localStorage.setItem(STORAGE_CODE_KEY, generatedCode);
+        closeModal("authModal");
+        setBanner("success", `Profil créé ! Votre code de connexion multi-appareil est : ${generatedCode}`);
+        applyData(res.data);
+      };
+      openModal("authModal");
+    }
+
+    document.getElementById("btnOpenNewSession").onclick = () => {
+      if (!state.currentUser) {
+        openAuthModal("register");
+        return;
+      }
+      state.editingSessionId = null;
+      document.getElementById("sessionModalTitle").textContent = "Nouvelle session";
+      document.getElementById("sessionTitleInput").value = "";
+      document.getElementById("sessionDescInput").value = "";
+      document.getElementById("sessionStatusRow").style.display = "none";
+      document.getElementById("sessionBlindInput").checked = false;
+      document.getElementById("sessionAnonInput").checked = false;
+      openModal("sessionModal");
+    };
+
+    function openEditSessionModal(sessionId) {
+      const s = state.sessions.find(item => item.id === sessionId);
+      if (!s) return;
+      state.editingSessionId = s.id;
+      document.getElementById("sessionModalTitle").textContent = "Paramétrer la session";
+      document.getElementById("sessionTitleInput").value = s.title;
+      document.getElementById("sessionDescInput").value = s.description || "";
+      document.getElementById("sessionStatusRow").style.display = "grid";
+      document.getElementById("sessionStatusInput").value = s.status || "open";
+      document.getElementById("sessionBlindInput").checked = Boolean(s.blindMode);
+      document.getElementById("sessionAnonInput").checked = Boolean(s.anonymousAuthors);
+      openModal("sessionModal");
+    }
+
+    document.getElementById("sessionForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const payload = {
+        title: document.getElementById("sessionTitleInput").value.trim(),
+        description: document.getElementById("sessionDescInput").value.trim(),
+        status: document.getElementById("sessionStatusInput").value,
+        blindMode: document.getElementById("sessionBlindInput").checked,
+        anonymousAuthors: document.getElementById("sessionAnonInput").checked
+      };
+      let res;
+      if (state.editingSessionId) {
+        payload.sessionId = state.editingSessionId;
+        res = await apiRequest("updateSession", payload);
+      } else {
+        res = await apiRequest("createSession", payload);
+        if (res.ok && res.session) {
+          state.selectedSessionId = res.session.id;
+        }
+      }
+      if (!res.ok) return setBanner("error", res.error);
+      closeModal("sessionModal");
+      setBanner("success", state.editingSessionId ? "Paramètres de session enregistrés." : "Nouvelle session créée.");
+      applyData(res.data);
+    };
+
+    function openNewProposalModal() {
+      if (!state.currentUser) return openAuthModal("register");
+      state.editingProposalId = null;
+      document.getElementById("proposalModalTitle").textContent = "Nouvelle proposition";
+      document.getElementById("proposalTitleInput").value = "";
+      document.getElementById("proposalCategoryInput").value = "Général";
+      document.getElementById("proposalStatusField").style.display = "none";
+      document.getElementById("proposalContentInput").value = "";
+      openModal("proposalModal");
+    }
+
+    function openEditProposalModal(proposalId) {
+      const session = state.sessions.find(s => s.id === state.selectedSessionId);
+      const prop = session && session.proposals.find(p => p.id === proposalId);
+      if (!prop || !session) return;
+      const isMaster = state.currentUser && state.currentUser.id === session.masterId;
+      state.editingProposalId = prop.id;
+      document.getElementById("proposalModalTitle").textContent = "Modifier la proposition";
+      document.getElementById("proposalTitleInput").value = prop.title;
+      document.getElementById("proposalCategoryInput").value = prop.category || "Général";
+      document.getElementById("proposalStatusField").style.display = isMaster ? "block" : "none";
+      if (isMaster) {
+        document.getElementById("proposalStatusInput").value = prop.status || "pending";
+      }
+      document.getElementById("proposalContentInput").value = prop.content;
+      openModal("proposalModal");
+    }
+
+    document.getElementById("proposalForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const payload = {
+        title: document.getElementById("proposalTitleInput").value.trim(),
+        category: document.getElementById("proposalCategoryInput").value.trim() || "Général",
+        content: document.getElementById("proposalContentInput").value.trim()
+      };
+      const session = state.sessions.find(s => s.id === state.selectedSessionId);
+      const isMaster = session && state.currentUser && state.currentUser.id === session.masterId;
+      if (isMaster) {
+        payload.status = document.getElementById("proposalStatusInput").value;
+      }
+
+      let res;
+      if (state.editingProposalId) {
+        payload.proposalId = state.editingProposalId;
+        res = await apiRequest("updateProposal", payload);
+      } else {
+        payload.sessionId = state.selectedSessionId;
+        res = await apiRequest("createProposal", payload);
+      }
+      if (!res.ok) return setBanner("error", res.error);
+      closeModal("proposalModal");
+      setBanner("success", state.editingProposalId ? "Proposition mise à jour." : "Proposition ajoutée.");
+      applyData(res.data);
+    };
+
+    async function handleVote(proposalId) {
+      const res = await apiRequest("toggleVote", { proposalId });
+      if (!res.ok) return setBanner("error", res.error);
+      applyData(res.data);
+    }
+
+    async function handleAddComment(event, proposalId) {
+      event.preventDefault();
+      const input = event.target.elements.commentContent;
+      const content = (input.value || "").trim();
+      if (!content) return;
+      const res = await apiRequest("addComment", { proposalId, content });
+      if (!res.ok) return setBanner("error", res.error);
+      input.value = "";
+      applyData(res.data);
+    }
+
+    document.getElementById("tabSession").onclick = () => {
+      state.activeTab = "session";
+      switchTabUi();
+    };
+
+    document.getElementById("tabContributions").onclick = () => {
+      state.activeTab = "contributions";
+      switchTabUi();
+    };
+
+    refreshData();
+  </script>
+</body>
+</html>
