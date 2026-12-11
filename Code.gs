@@ -7,15 +7,18 @@ const SCHEMA = {
   Participants: ['id', 'code', 'prenom', 'nom', 'createdAt'],
   Sessions: ['id', 'titre', 'description', 'createurId', 'acces', 'codeAcces', 'aveugle', 'anonyme', 'revele', 'statut', 'createdAt'],
   Membres: ['sessionId', 'participantId', 'createdAt'],
-  Propositions: ['id', 'sessionId', 'auteurId', 'texte', 'statut', 'createdAt', 'editedAt'],
+  Propositions: ['id', 'sessionId', 'auteurId', 'texte', 'statut', 'createdAt', 'editedAt', 'extras'],
   Votes: ['propId', 'participantId', 'createdAt'],
-  Commentaires: ['id', 'propId', 'auteurId', 'texte', 'createdAt']
+  Commentaires: ['id', 'propId', 'auteurId', 'texte', 'createdAt'],
+  Medias: ['id', 'propId', 'auteurId', 'nom', 'mime', 'taille', 'driveId', 'createdAt']
 };
 const STATUTS = ['nouvelle', 'retenue', 'etudier', 'ecartee'];
 const MAX = { titre: 120, description: 500, texte: 800, commentaire: 500, nom: 50 };
+const MAX_FILES = 5, MAX_BYTES = 50 * 1024 * 1024, MAX_EXTRAS = 10;
+const BLOCKED_EXT = ['exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'vbs', 'js', 'jar', 'apk', 'sh', 'ps1', 'dll', 'app', 'dmg', 'php', 'html', 'htm'];
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const WRITES = ['register', 'createSession', 'joinByCode', 'updateSession', 'addProposal', 'editProposal',
-  'setStatus', 'deleteProposal', 'toggleVote', 'addComment', 'deleteComment'];
+  'setStatus', 'deleteProposal', 'toggleVote', 'addComment', 'deleteComment', 'initUpload', 'finalizeUpload'];
 
 /* ------------------------------ Entrées web ------------------------------ */
 
@@ -49,7 +52,7 @@ function api(action, p) {
 }
 
 /** À lancer une fois à la main pour créer les onglets (sinon créés au premier appel). */
-function setup() { CacheService.getScriptCache().remove('ready'); ensure_(); }
+function setup() { CacheService.getScriptCache().remove('ready2'); ensure_(); folder_(); }
 
 /* ------------------------------ Accès Sheets ------------------------------ */
 
@@ -57,21 +60,30 @@ function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
 
 function ensure_() {
   const cache = CacheService.getScriptCache();
-  if (cache.get('ready')) return;
+  if (cache.get('ready2')) return;
   const ss = ss_();
   Object.keys(SCHEMA).forEach(function (name) {
-    if (ss.getSheetByName(name)) return;
-    const sh = ss.insertSheet(name);
     const cols = SCHEMA[name];
-    sh.getRange(1, 1, sh.getMaxRows(), cols.length).setNumberFormat('@'); // tout en texte
-    sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
-    sh.setFrozenRows(1);
+    let sh = ss.getSheetByName(name);
+    if (!sh) {
+      sh = ss.insertSheet(name);
+      sh.getRange(1, 1, sh.getMaxRows(), cols.length).setNumberFormat('@'); // tout en texte
+      sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
+      sh.setFrozenRows(1);
+      return;
+    }
+    // migration : ajoute à la fin les colonnes manquantes d'un ancien schéma
+    const have = sh.getLastColumn() ? sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].filter(String).length : 0;
+    for (let i = have; i < cols.length; i++) {
+      sh.getRange(1, i + 1, sh.getMaxRows(), 1).setNumberFormat('@');
+      sh.getRange(1, i + 1).setValue(cols[i]).setFontWeight('bold');
+    }
   });
   ['Feuille 1', 'Sheet1', 'Feuil1'].forEach(function (n) {
     const d = ss.getSheetByName(n);
     if (d && d.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(d);
   });
-  cache.put('ready', '1', 21600);
+  cache.put('ready2', '1', 21600);
 }
 
 function table(name) {
@@ -103,6 +115,25 @@ function bool_(v) { return v === true || String(v).toLowerCase() === 'true'; }
 function clean_(s, max) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, max); }
 function text_(s, max) { return String(s == null ? '' : s).replace(/\r/g, '').trim().slice(0, max); }
 function cut_(s, n) { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+function parseExtras_(s) { try { const a = JSON.parse(s || '[]'); return Array.isArray(a) ? a.map(String) : []; } catch (e) { return []; } }
+function cleanExtras_(a) {
+  if (!Array.isArray(a)) return [];
+  return a.map(function (t) { return text_(t, MAX.texte); }).filter(function (t) { return t; }).slice(0, MAX_EXTRAS);
+}
+function folder_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('MEDIA_FOLDER');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
+  const f = DriveApp.createFolder('Agora - médias');
+  try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+  props.setProperty('MEDIA_FOLDER', f.getId());
+  return f;
+}
+function dropMedias_(rows) {
+  rows.forEach(function (m) { try { DriveApp.getFileById(m.driveId).setTrashed(true); } catch (e) {} });
+  const ids = {}; rows.forEach(function (m) { ids[m.id] = 1; });
+  removeWhere('Medias', function (m) { return ids[m.id]; });
+}
 function pub_(u) { return { id: u.id, prenom: u.prenom, nom: u.nom }; }
 
 function auth_(p) {
@@ -144,6 +175,7 @@ function view_(s, u) {
   all.forEach(function (x) { ids[x.id] = 1; });
   const votes = blind ? [] : table('Votes').filter(function (v) { return ids[v.propId]; });
   const comms = blind ? [] : table('Commentaires').filter(function (c) { return ids[c.propId]; });
+  const meds = table('Medias').filter(function (m) { return ids[m.propId]; });
   const authors = {};
   all.forEach(function (x) { authors[x.auteurId] = 1; });
 
@@ -154,6 +186,10 @@ function view_(s, u) {
     return {
       id: x.id, texte: x.texte, statut: x.statut, auteur: who(x.auteurId), mine: mine,
       createdAt: +x.createdAt, edited: !!x.editedAt,
+      extras: parseExtras_(x.extras),
+      medias: meds.filter(function (m) { return m.propId === x.id; }).map(function (m) {
+        return { id: m.id, nom: m.nom, mime: m.mime, taille: +m.taille, fid: m.driveId };
+      }),
       votes: blind ? null : pv.length,
       voted: pv.some(function (v) { return v.participantId === u.id; }),
       comments: comms.filter(function (c) { return c.propId === x.id; })
@@ -273,8 +309,12 @@ H.addProposal = function (p) {
   if (s.statut === 'fermee') throw new Error('Session fermée.');
   const t = text_(p.texte, MAX.texte);
   if (!t) throw new Error('Proposition vide.');
-  insert('Propositions', { id: uid_(), sessionId: s.id, auteurId: u.id, texte: t, statut: 'nouvelle', createdAt: Date.now(), editedAt: '' });
-  return view_(s, u);
+  const id = uid_();
+  insert('Propositions', { id: id, sessionId: s.id, auteurId: u.id, texte: t, statut: 'nouvelle', createdAt: Date.now(), editedAt: '',
+    extras: JSON.stringify(cleanExtras_(p.extras)) });
+  const v = view_(s, u);
+  v.newId = id;
+  return v;
 };
 
 function ctx_(p, propId) {
@@ -293,6 +333,11 @@ H.editProposal = function (p) {
   const t = text_(p.texte, MAX.texte);
   if (!t) throw new Error('Proposition vide.');
   c.x.texte = t; c.x.editedAt = Date.now();
+  if ('extras' in p) c.x.extras = JSON.stringify(cleanExtras_(p.extras));
+  if (Array.isArray(p.removeMedia) && p.removeMedia.length) {
+    const rm = {}; p.removeMedia.forEach(function (i) { rm[String(i)] = 1; });
+    dropMedias_(table('Medias').filter(function (m) { return m.propId === c.x.id && rm[m.id]; }));
+  }
   save('Propositions', c.x);
   return view_(c.s, c.u);
 };
@@ -310,6 +355,7 @@ H.deleteProposal = function (p) {
   const c = ctx_(p, p.id);
   if (!(c.master || (c.x.auteurId === c.u.id && c.open))) throw new Error('Suppression non autorisée.');
   const id = c.x.id;
+  dropMedias_(table('Medias').filter(function (m) { return m.propId === id; }));
   removeWhere('Votes', function (v) { return v.propId === id; });
   removeWhere('Commentaires', function (m) { return m.propId === id; });
   removeWhere('Propositions', function (r) { return r.id === id; });
@@ -345,6 +391,56 @@ H.deleteComment = function (p) {
   access_(s, u);
   if (!(m.auteurId === u.id || s.createurId === u.id)) throw new Error('Suppression non autorisée.');
   removeWhere('Commentaires', function (r) { return r.id === m.id; });
+  return view_(s, u);
+};
+
+/* Upload direct navigateur -> Drive (session reprenable) : le serveur ne fait que l'autoriser puis l'enregistrer. */
+H.initUpload = function (p) {
+  const c = ctx_(p, p.propId);
+  if (!c.open) throw new Error('Session fermée.');
+  if (!(c.master || c.x.auteurId === c.u.id)) throw new Error('Réservé à l\u2019auteur de la proposition.');
+  const name = clean_(p.name, 120) || 'fichier';
+  const size = Number(p.size) || 0;
+  const mime = clean_(p.mime, 100) || 'application/octet-stream';
+  if (size <= 0 || size > MAX_BYTES) throw new Error('Fichier trop volumineux (50 Mo maximum).');
+  const ext = name.indexOf('.') >= 0 ? name.split('.').pop().toLowerCase() : '';
+  if (ext && BLOCKED_EXT.indexOf(ext) >= 0) throw new Error('Type de fichier non autorisé (.' + ext + ').');
+  if (table('Medias').filter(function (m) { return m.propId === c.x.id; }).length >= MAX_FILES) throw new Error('5 fichiers maximum par proposition.');
+  const origin = /^https?:\/\/[\w.\-]+(:\d+)?$/.test(String(p.origin || '')) ? String(p.origin) : '';
+  const token = 'up' + uid_() + uid_();
+  const headers = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size) };
+  if (origin) headers.Origin = origin;
+  const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
+    method: 'post', contentType: 'application/json; charset=UTF-8', headers: headers, muteHttpExceptions: true,
+    payload: JSON.stringify({ name: token, parents: [folder_().getId()], mimeType: mime })
+  });
+  if (res.getResponseCode() >= 300) throw new Error('Envoi impossible (Drive ' + res.getResponseCode() + ').');
+  const h = res.getAllHeaders();
+  const url = h['Location'] || h['location'];
+  if (!url) throw new Error('Envoi impossible (pas d\u2019URL de transfert).');
+  CacheService.getScriptCache().put('up_' + token, JSON.stringify({ uid: c.u.id, propId: c.x.id, name: name, mime: mime }), 21600);
+  return { url: url, token: token };
+};
+
+H.finalizeUpload = function (p) {
+  const u = auth_(p), cache = CacheService.getScriptCache();
+  const raw = cache.get('up_' + String(p.token));
+  if (!raw) throw new Error('Envoi expiré ou inconnu.');
+  const m = JSON.parse(raw);
+  if (m.uid !== u.id) throw new Error('Envoi non autorisé.');
+  const it = folder_().getFilesByName(String(p.token));
+  if (!it.hasNext()) throw new Error('Fichier non reçu par Drive.');
+  const f = it.next();
+  const x = table('Propositions').filter(function (r) { return r.id === m.propId; })[0];
+  if (!x) { f.setTrashed(true); throw new Error('Proposition introuvable.'); }
+  const s = session_(x.sessionId);
+  const have = table('Medias').filter(function (r) { return r.propId === x.id; }).length;
+  const size = f.getSize();
+  if (size > MAX_BYTES || have >= MAX_FILES) { f.setTrashed(true); throw new Error('Fichier refusé (taille ou nombre maximum).'); }
+  try { f.setName(m.name); } catch (e) {}
+  try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+  insert('Medias', { id: uid_(), propId: x.id, auteurId: u.id, nom: m.name, mime: m.mime, taille: size, driveId: f.getId(), createdAt: Date.now() });
+  cache.remove('up_' + String(p.token));
   return view_(s, u);
 };
 
