@@ -105,7 +105,7 @@ label.chk input{width:auto;margin:0}
 <div id="toast"></div>
 <script>
 /* >>> URL du déploiement Apps Script (se termine par /exec) <<< */
-const API_URL = 'COLLE_ICI_L_URL_DU_DEPLOIEMENT_APPS_SCRIPT/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbw_WyUc1HwejKlHUEAblFgPSaegF-tZJaYfgwSVwUzaE6dySbMHkYQMZw5VuWI-q4cO/exec';
 const INIT_SESSION = (new URLSearchParams(location.search).get('s') || '').replace(/[^A-Za-z0-9]/g, '');
 const S = { code: null, user: null, route: 'home', sessions: null, view: null, contribs: null, sort: 'votes', filter: 'all',
   review: { on: false, id: null, i: 0, open: false }, oc: {}, draft: '', cdraft: {}, auth: { mode: 'new' },
