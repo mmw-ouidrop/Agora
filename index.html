@@ -4,6 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agora</title>
+<meta name="theme-color" content="#0d2e5b">
+<meta name="description" content="Agora : brainstorming collaboratif">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Agora">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <style>
 :root{--bg:#f6f5f1;--card:#fff;--ink:#1d2433;--mut:#6b7385;--line:#e4e1d8;--acc:#e4572e;--soft:#fbe9e3;--ok:#2e7d5b;--warn:#b7791f;--bad:#b34545;--r:14px}
 @media(prefers-color-scheme:dark){:root{--bg:#14171d;--card:#1d222b;--ink:#eceff4;--mut:#99a2b3;--line:#2c3340;--acc:#ff7a52;--soft:#3a2620;--ok:#58c08f;--warn:#e0b050;--bad:#e27474}}
@@ -193,7 +202,7 @@ label.chk input{width:auto;margin:0}
 <div id="toast"></div>
 <script>
 /* >>> URL du déploiement Apps Script (se termine par /exec) <<< */
-const API_URL = 'https://script.google.com/macros/s/AKfycbw_WyUc1HwejKlHUEAblFgPSaegF-tZJaYfgwSVwUzaE6dySbMHkYQMZw5VuWI-q4cO/exec';
+const API_URL = 'COLLE_ICI_L_URL_DU_DEPLOIEMENT_APPS_SCRIPT/exec';
 const INIT_SESSION = (new URLSearchParams(location.search).get('s') || '').replace(/[^A-Za-z0-9]/g, '');
 const MAXF = 5, MAXB = 50 * 1024 * 1024;
 const BLOCK = ['exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'vbs', 'js', 'jar', 'apk', 'sh', 'ps1', 'dll', 'app', 'dmg', 'php', 'html', 'htm'];
@@ -322,6 +331,7 @@ function headerView() {
   const on = r => S.route === r ? 'on' : '';
   return `<div class="top"><div class="logo" data-a="home">Agora</div>
     <div class="nav"><button class="${on('home')}" data-a="home">Sessions</button><button class="${on('contribs')}" data-a="contribs">Mes contributions</button></div>
+    ${installEvt ? `<button class="btn sm pri" data-a="install">${ic('download', 14)} Installer</button>` : ''}
     <button class="btn round" data-a="help" title="Aide" aria-label="Aide">${ic('help', 18)}</button>
     <button class="btn sm" data-a="showCode">${ic('user', 15)} ${esc(S.user.prenom)}</button></div>`;
 }
@@ -535,6 +545,15 @@ async function uploadFiles(propId, files) {
   return fails;
 }
 
+/* ------------------------------ Application installable (PWA) ------------------------------ */
+
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (S.user) render(); });
+window.addEventListener('appinstalled', () => { installEvt = null; if (S.user) render(); toast('Agora est installée.'); });
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+
 /* ------------------------------ Aide ------------------------------ */
 
 function helpModal() {
@@ -550,6 +569,7 @@ function helpModal() {
     <li>${ic('focus', 18)}<span><b>Mode focus :</b> une proposition à la fois, en grand. Flèches du clavier, glissement du doigt ou boutons pour naviguer, clic pour tout afficher.</span></li>
     <li>${ic('user', 18)}<span><b>Mes propositions :</b> ce filtre n’affiche que les tiennes. « Mes contributions » (en haut) regroupe tout ton historique.</span></li>
     <li>${ic('key', 18)}<span><b>Ton code personnel :</b> clique sur ton prénom en haut à droite pour le retrouver.</span></li>
+    <li>${ic('download', 18)}<span><b>Installer l’app :</b> bouton « Installer » en haut (Android, ordinateur). Sur iPhone : Partager puis « Sur l’écran d’accueil ».</span></li>
     <li>${ic('eyeoff', 18)}<span><b>Aveugle / anonyme :</b> selon la session, les idées des autres et leurs auteurs peuvent être masqués.</span></li></ul>
     <button class="btn pri block" data-a="mclose">Compris</button>`);
 }
@@ -631,6 +651,7 @@ def('showCode', () => modal(`<h2>${esc(S.user.prenom)} ${esc(S.user.nom)}</h2><p
   <div class="bigcode" style="font-size:22px">${esc(S.code)}</div>
   <div class="row spread"><button class="btn" data-a="copyCode">${ic('copy')} Copier</button><button class="btn danger" data-a="logout">Se déconnecter</button><button class="btn pri" data-a="mclose">Fermer</button></div>`));
 def('help', helpModal);
+def('install', async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; render(); });
 def('mclose', closeModal);
 def('logout', () => { LS.del('agora_code'); S.code = null; S.user = null; S.auth = { mode: 'code' }; stopPoll(); closeModal(); render(); });
 def('home', goHome);

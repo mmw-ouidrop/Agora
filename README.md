@@ -12,6 +12,13 @@
 1. Dans `index.html`, remplace `API_URL` (haut du script) par l'URL `/exec`.
 2. Mets `index.html` à la racine du dépôt → Settings › Pages › Deploy from a branch.
 
+## Application installable (PWA)
+- Fichiers à publier **ensemble** à la racine du dépôt : `index.html`, `manifest.webmanifest`, `sw.js`, dossier `icons/` (le service worker et le manifest exigent HTTPS : OK sur GitHub Pages).
+- Android / ordinateur (Chrome, Edge) : bouton **Installer** en haut de l'app, ou menu du navigateur › Installer l'application.
+- iPhone (Safari) : Partager › **Sur l'écran d'accueil**.
+- Après une mise à jour, incrémente `V` dans `sw.js` (`agora-v2`…) pour forcer le rafraîchissement du cache.
+- Hors ligne : l'interface s'ouvre, mais les données nécessitent une connexion.
+
 ## Fonctionnalités
 - **Barre de rédaction** fixe en bas : bouton gauche = ajouter un champ texte, bouton droit = joindre des fichiers (5 max, 50 Mo chacun, hors exécutables), bouton rond = envoyer (Ctrl+Entrée aussi).
 - **Fil** : seul le texte principal est visible ; la bordure gauche indique le statut ; des icônes signalent champs supplémentaires, fichiers et commentaires. Un clic déroule (animation) le détail complet ; un clic sur une miniature l'ouvre en grand avec téléchargement.
