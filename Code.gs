@@ -1,496 +1,383 @@
-const SHEET_NAMES = {
-  USERS: 'Utilisateurs',
-  SESSIONS: 'Sessions',
-  PROPOSALS: 'Propositions',
-  COMMENTS: 'Commentaires',
-  VOTES: 'Votes'
+/**
+ * AGORA — brainstorming collaboratif léger
+ * Backend Google Apps Script (script lié à un Google Sheets). Voir README.md.
+ */
+
+const SCHEMA = {
+  Participants: ['id', 'code', 'prenom', 'nom', 'createdAt'],
+  Sessions: ['id', 'titre', 'description', 'createurId', 'acces', 'codeAcces', 'aveugle', 'anonyme', 'revele', 'statut', 'createdAt'],
+  Membres: ['sessionId', 'participantId', 'createdAt'],
+  Propositions: ['id', 'sessionId', 'auteurId', 'texte', 'statut', 'createdAt', 'editedAt'],
+  Votes: ['propId', 'participantId', 'createdAt'],
+  Commentaires: ['id', 'propId', 'auteurId', 'texte', 'createdAt']
+};
+const STATUTS = ['nouvelle', 'retenue', 'etudier', 'ecartee'];
+const MAX = { titre: 120, description: 500, texte: 800, commentaire: 500, nom: 50 };
+const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const WRITES = ['register', 'createSession', 'joinByCode', 'updateSession', 'addProposal', 'editProposal',
+  'setStatus', 'deleteProposal', 'toggleVote', 'addComment', 'deleteComment'];
+
+/* ------------------------------ Entrées web ------------------------------ */
+
+function json_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+/** Appelé par le front hébergé (GitHub Pages) via fetch POST en text/plain (évite le preflight CORS). */
+function doPost(e) {
+  let out;
+  try {
+    const b = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    out = api(String(b.action || ''), b.p || {});
+  } catch (err) { out = { ok: false, error: 'Requête invalide.' }; }
+  return json_(out);
+}
+function doGet() { return json_({ ok: true, data: 'Agora API en ligne' }); }
+
+/** Point d'entrée unique appelé par google.script.run. */
+function api(action, p) {
+  try {
+    if (!Object.prototype.hasOwnProperty.call(H, action)) throw new Error('Action inconnue.');
+    ensure_();
+    p = p || {};
+    if (WRITES.indexOf(action) < 0) return { ok: true, data: H[action](p) };
+    const lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try { return { ok: true, data: H[action](p) }; } finally { lock.releaseLock(); }
+  } catch (err) {
+    return { ok: false, error: String((err && err.message) || err) };
+  }
+}
+
+/** À lancer une fois à la main pour créer les onglets (sinon créés au premier appel). */
+function setup() { CacheService.getScriptCache().remove('ready'); ensure_(); }
+
+/* ------------------------------ Accès Sheets ------------------------------ */
+
+function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
+
+function ensure_() {
+  const cache = CacheService.getScriptCache();
+  if (cache.get('ready')) return;
+  const ss = ss_();
+  Object.keys(SCHEMA).forEach(function (name) {
+    if (ss.getSheetByName(name)) return;
+    const sh = ss.insertSheet(name);
+    const cols = SCHEMA[name];
+    sh.getRange(1, 1, sh.getMaxRows(), cols.length).setNumberFormat('@'); // tout en texte
+    sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  });
+  ['Feuille 1', 'Sheet1', 'Feuil1'].forEach(function (n) {
+    const d = ss.getSheetByName(n);
+    if (d && d.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(d);
+  });
+  cache.put('ready', '1', 21600);
+}
+
+function table(name) {
+  const sh = ss_().getSheetByName(name), cols = SCHEMA[name], last = sh.getLastRow();
+  if (last < 2) return [];
+  return sh.getRange(2, 1, last - 1, cols.length).getValues().map(function (r, i) {
+    const o = { _row: i + 2 };
+    cols.forEach(function (c, j) { o[c] = String(r[j]); });
+    return o;
+  });
+}
+function rowOf_(name, o) { return SCHEMA[name].map(function (c) { return o[c] === undefined ? '' : String(o[c]); }); }
+function insert(name, o) { ss_().getSheetByName(name).appendRow(rowOf_(name, o)); return o; }
+function save(name, o) {
+  ss_().getSheetByName(name).getRange(o._row, 1, 1, SCHEMA[name].length).setValues([rowOf_(name, o)]);
+}
+function removeWhere(name, pred) {
+  const sh = ss_().getSheetByName(name);
+  table(name).filter(pred).map(function (o) { return o._row; }).sort(function (a, b) { return b - a; })
+    .forEach(function (r) { sh.deleteRow(r); });
+}
+
+/* ------------------------------ Utilitaires ------------------------------ */
+
+function uid_() { return Utilities.getUuid().replace(/-/g, '').slice(0, 12); }
+function rand_(n) { let s = ''; for (let i = 0; i < n; i++) s += ALPHA.charAt(Math.floor(Math.random() * ALPHA.length)); return s; }
+function newCode_() { return 'AGO-' + rand_(4) + '-' + rand_(4); }
+function bool_(v) { return v === true || String(v).toLowerCase() === 'true'; }
+function clean_(s, max) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, max); }
+function text_(s, max) { return String(s == null ? '' : s).replace(/\r/g, '').trim().slice(0, max); }
+function cut_(s, n) { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+function pub_(u) { return { id: u.id, prenom: u.prenom, nom: u.nom }; }
+
+function auth_(p) {
+  const code = String(p.code || '').trim().toUpperCase();
+  if (!code) throw new Error('Code personnel requis.');
+  const u = table('Participants').filter(function (x) { return x.code.toUpperCase() === code; })[0];
+  if (!u) throw new Error('Code inconnu.');
+  return u;
+}
+function session_(id) {
+  const s = table('Sessions').filter(function (x) { return x.id === String(id); })[0];
+  if (!s) throw new Error('Session introuvable.');
+  return s;
+}
+function isMember_(sid, uid) {
+  return table('Membres').some(function (m) { return m.sessionId === sid && m.participantId === uid; });
+}
+function access_(s, u) {
+  if (s.createurId === u.id || s.acces === 'public' || isMember_(s.id, u.id)) return true;
+  throw new Error('Accès refusé à cette session.');
+}
+function master_(s, u) { if (s.createurId !== u.id) throw new Error('Réservé au maître de session.'); }
+
+/* ------------------------------ Vue d'une session ------------------------------ */
+
+/** Construit ce que `u` a le droit de voir (mode aveugle / anonymat appliqués côté serveur). */
+function view_(s, u) {
+  const master = s.createurId === u.id;
+  const blind = bool_(s.aveugle) && !bool_(s.revele);
+  const anon = bool_(s.anonyme);
+  const open = s.statut !== 'fermee';
+  const users = {};
+  table('Participants').forEach(function (x) { users[x.id] = x; });
+  const name = function (id) { const x = users[id]; return x ? x.prenom + ' ' + x.nom : '?'; };
+  const who = function (id) { return id === u.id ? 'Vous' : (anon && !master ? 'Anonyme' : name(id)); };
+
+  const all = table('Propositions').filter(function (x) { return x.sessionId === s.id; });
+  const ids = {};
+  all.forEach(function (x) { ids[x.id] = 1; });
+  const votes = blind ? [] : table('Votes').filter(function (v) { return ids[v.propId]; });
+  const comms = blind ? [] : table('Commentaires').filter(function (c) { return ids[c.propId]; });
+  const authors = {};
+  all.forEach(function (x) { authors[x.auteurId] = 1; });
+
+  const shown = (blind && !master) ? all.filter(function (x) { return x.auteurId === u.id; }) : all;
+  const props = shown.map(function (x) {
+    const pv = votes.filter(function (v) { return v.propId === x.id; });
+    const mine = x.auteurId === u.id;
+    return {
+      id: x.id, texte: x.texte, statut: x.statut, auteur: who(x.auteurId), mine: mine,
+      createdAt: +x.createdAt, edited: !!x.editedAt,
+      votes: blind ? null : pv.length,
+      voted: pv.some(function (v) { return v.participantId === u.id; }),
+      comments: comms.filter(function (c) { return c.propId === x.id; })
+        .sort(function (a, b) { return a.createdAt - b.createdAt; })
+        .map(function (c) {
+          return { id: c.id, texte: c.texte, auteur: who(c.auteurId), mine: c.auteurId === u.id,
+            createdAt: +c.createdAt, canDelete: c.auteurId === u.id || master };
+        }),
+      canEdit: master || (mine && open),
+      canDelete: master || (mine && open)
+    };
+  });
+
+  return {
+    me: pub_(u),
+    session: {
+      id: s.id, titre: s.titre, description: s.description, acces: s.acces,
+      codeAcces: master ? s.codeAcces : '', aveugle: bool_(s.aveugle), anonyme: anon,
+      revele: bool_(s.revele), statut: open ? 'ouverte' : 'fermee', isMaster: master, blindActive: blind,
+      createdAt: +s.createdAt, maitre: name(s.createurId),
+      nbProps: all.length, nbContributeurs: Object.keys(authors).length
+    },
+    propositions: props
+  };
+}
+
+/* ------------------------------ Handlers ------------------------------ */
+
+const H = {};
+
+H.register = function (p) {
+  const prenom = clean_(p.prenom, MAX.nom), nom = clean_(p.nom, MAX.nom);
+  if (!prenom || !nom) throw new Error('Prénom et nom requis.');
+  const key = (prenom + ' ' + nom).toLowerCase();
+  const exists = table('Participants').some(function (x) { return (x.prenom + ' ' + x.nom).toLowerCase() === key; });
+  if (exists) throw new Error('Un profil existe déjà à ce nom. Utilise ton code (« J\u2019ai déjà un code »), ou précise ton nom (ex. « Martin (Compta) »).');
+  const u = { id: uid_(), code: newCode_(), prenom: prenom, nom: nom, createdAt: Date.now() };
+  insert('Participants', u);
+  return { code: u.code, user: pub_(u) };
 };
 
-function doGet(e) {
-  try {
-    const params = (e && e.parameter) || {};
-    const action = params.action || 'bootstrap';
-    ensureSchema();
+H.login = function (p) { return { user: pub_(auth_(p)) }; };
 
-    if (action === 'bootstrap') {
-      const userCode = (params.userCode || '').trim().toUpperCase();
-      return jsonResponse({
-        ok: true,
-        data: getBootstrapData(userCode)
-      });
-    }
+H.listSessions = function (p) {
+  const u = auth_(p);
+  const mem = {}, counts = {};
+  table('Membres').forEach(function (m) { if (m.participantId === u.id) mem[m.sessionId] = 1; });
+  table('Propositions').forEach(function (x) { counts[x.sessionId] = (counts[x.sessionId] || 0) + 1; });
+  return table('Sessions')
+    .filter(function (s) { return s.createurId === u.id || s.acces === 'public' || mem[s.id]; })
+    .map(function (s) {
+      return { id: s.id, titre: s.titre, description: s.description, statut: s.statut === 'fermee' ? 'fermee' : 'ouverte',
+        acces: s.acces, aveugle: bool_(s.aveugle), anonyme: bool_(s.anonyme), isMaster: s.createurId === u.id,
+        nbProps: counts[s.id] || 0, createdAt: +s.createdAt };
+    })
+    .sort(function (a, b) { return b.createdAt - a.createdAt; });
+};
 
-    if (action === 'session') {
-      const sessionId = (params.sessionId || '').trim();
-      const userCode = (params.userCode || '').trim().toUpperCase();
-      return jsonResponse({
-        ok: true,
-        data: getSessionPayload(sessionId, userCode)
-      });
-    }
+H.createSession = function (p) {
+  const u = auth_(p);
+  const titre = clean_(p.titre, MAX.titre);
+  if (!titre) throw new Error('Un titre est nécessaire.');
+  const acces = p.acces === 'code' ? 'code' : 'public';
+  const s = {
+    id: uid_(), titre: titre, description: text_(p.description, MAX.description), createurId: u.id, acces: acces,
+    codeAcces: acces === 'code' ? rand_(6) : '', aveugle: String(!!p.aveugle), anonyme: String(!!p.anonyme),
+    revele: 'false', statut: 'ouverte', createdAt: Date.now()
+  };
+  insert('Sessions', s);
+  insert('Membres', { sessionId: s.id, participantId: u.id, createdAt: Date.now() });
+  return view_(s, u);
+};
 
-    return jsonResponse({ ok: false, error: 'Action GET inconnue.' });
-  } catch (err) {
-    return jsonResponse({ ok: false, error: err.message || String(err) });
+H.joinByCode = function (p) {
+  const u = auth_(p);
+  const c = String(p.sessionCode || '').trim().toUpperCase();
+  if (!c) throw new Error('Code de session requis.');
+  const s = table('Sessions').filter(function (x) { return x.acces === 'code' && x.codeAcces.toUpperCase() === c; })[0];
+  if (!s) throw new Error('Aucune session avec ce code.');
+  if (!isMember_(s.id, u.id)) insert('Membres', { sessionId: s.id, participantId: u.id, createdAt: Date.now() });
+  return view_(s, u);
+};
+
+H.getSession = function (p) {
+  const u = auth_(p), s = session_(p.sessionId);
+  access_(s, u);
+  return view_(s, u);
+};
+
+H.updateSession = function (p) {
+  const u = auth_(p), s = session_(p.sessionId);
+  master_(s, u);
+  const f = p.fields || {};
+  if ('titre' in f) {
+    const t = clean_(f.titre, MAX.titre);
+    if (!t) throw new Error('Un titre est nécessaire.');
+    s.titre = t;
   }
-}
-
-function doPost(e) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
-  try {
-    ensureSchema();
-    const raw = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
-    const body = JSON.parse(raw);
-    const action = body.action || '';
-    const userCode = (body.userCode || '').trim().toUpperCase();
-
-    if (action === 'registerUser') {
-      const firstName = (body.firstName || '').trim();
-      const lastName = (body.lastName || '').trim();
-      if (!firstName || !lastName) {
-        return jsonResponse({ ok: false, error: 'Le prénom et le nom sont obligatoires.' });
-      }
-      const user = createUser(firstName, lastName);
-      return jsonResponse({ ok: true, user: user, data: getBootstrapData(user.code) });
-    }
-
-    if (action === 'loginByCode') {
-      if (!userCode) {
-        return jsonResponse({ ok: false, error: 'Veuillez renseigner un code de connexion.' });
-      }
-      const user = findUserByCode(userCode);
-      if (!user) {
-        return jsonResponse({ ok: false, error: 'Code de connexion introuvable.' });
-      }
-      return jsonResponse({ ok: true, user: user, data: getBootstrapData(user.code) });
-    }
-
-    if (action === 'updateProfile') {
-      const user = requireUser(userCode);
-      const firstName = (body.firstName || '').trim();
-      const lastName = (body.lastName || '').trim();
-      if (!firstName || !lastName) {
-        return jsonResponse({ ok: false, error: 'Le prénom et le nom sont obligatoires.' });
-      }
-      const updated = updateUserProfile(user.id, firstName, lastName);
-      return jsonResponse({ ok: true, user: updated, data: getBootstrapData(updated.code) });
-    }
-
-    if (action === 'createSession') {
-      const user = requireUser(userCode);
-      const title = (body.title || '').trim();
-      const description = (body.description || '').trim();
-      if (!title) {
-        return jsonResponse({ ok: false, error: 'Le titre du sujet est obligatoire.' });
-      }
-      const session = createSession(user, body);
-      return jsonResponse({ ok: true, session: session, data: getBootstrapData(user.code) });
-    }
-
-    if (action === 'updateSession') {
-      const user = requireUser(userCode);
-      const sessionId = (body.sessionId || '').trim();
-      assertSessionMaster(sessionId, user.id);
-      const updated = updateSession(sessionId, body);
-      return jsonResponse({ ok: true, session: updated, data: getBootstrapData(user.code) });
-    }
-
-    if (action === 'createProposal') {
-      const user = requireUser(userCode);
-      const sessionId = (body.sessionId || '').trim();
-      const session = getSessionRecord(sessionId);
-      if (!session) return jsonResponse({ ok: false, error: 'Session introuvable.' });
-      if (session.status !== 'open' && session.masterId !== user.id) {
-        return jsonResponse({ ok: false, error: 'Cette session n\'accepte plus de nouvelles propositions.' });
-      }
-      const title = (body.title || '').trim();
-      const content = (body.content || '').trim();
-      if (!title || !content) {
-        return jsonResponse({ ok: false, error: 'Le titre et la description de la proposition sont requis.' });
-      }
-      const proposal = createProposal(sessionId, user, title, content, body.category || 'Général');
-      return jsonResponse({ ok: true, proposal: proposal, data: getBootstrapData(user.code) });
-    }
-
-    if (action === 'updateProposal') {
-      const user = requireUser(userCode);
-      const proposalId = (body.proposalId || '').trim();
-      const proposal = getProposalRecord(proposalId);
-      if (!proposal) return jsonResponse({ ok: false, error: 'Proposition introuvable.' });
-      const session = getSessionRecord(proposal.sessionId);
-      const isMaster = session && session.masterId === user.id;
-      const isAuthor = proposal.authorId === user.id;
-      if (!isMaster && !isAuthor) {
-        return jsonResponse({ ok: false, error: 'Droits insuffisants pour modifier cette proposition.' });
-      }
-      const updated = updateProposal(proposalId, body, isMaster);
-      return jsonResponse({ ok: true, proposal: updated, data: getBootstrapData(user.code) });
-    }
-
-    if (action === 'toggleVote') {
-      const user = requireUser(userCode);
-      const proposalId = (body.proposalId || '').trim();
-      const result = toggleVote(proposalId, user.id);
-      return jsonResponse({ ok: true, result: result, data: getBootstrapData(user.code) });
-    }
-
-    if (action === 'addComment') {
-      const user = requireUser(userCode);
-      const proposalId = (body.proposalId || '').trim();
-      const content = (body.content || '').trim();
-      if (!content) {
-        return jsonResponse({ ok: false, error: 'Le commentaire ne peut pas être vide.' });
-      }
-      const comment = addComment(proposalId, user, content);
-      return jsonResponse({ ok: true, comment: comment, data: getBootstrapData(user.code) });
-    }
-
-    return jsonResponse({ ok: false, error: 'Action POST inconnue.' });
-  } catch (err) {
-    return jsonResponse({ ok: false, error: err.message || String(err) });
-  } finally {
-    lock.releaseLock();
+  if ('description' in f) s.description = text_(f.description, MAX.description);
+  if ('acces' in f) {
+    if (f.acces !== 'public' && f.acces !== 'code') throw new Error('Accès invalide.');
+    s.acces = f.acces;
+    if (s.acces === 'code' && !s.codeAcces) s.codeAcces = rand_(6);
   }
+  if ('aveugle' in f) { s.aveugle = String(!!f.aveugle); if (f.aveugle && !('revele' in f)) s.revele = 'false'; }
+  if ('anonyme' in f) s.anonyme = String(!!f.anonyme);
+  if ('revele' in f) s.revele = String(!!f.revele);
+  if ('statut' in f) s.statut = f.statut === 'fermee' ? 'fermee' : 'ouverte';
+  if (f.regenCode) s.codeAcces = rand_(6);
+  save('Sessions', s);
+  return view_(s, u);
+};
+
+H.addProposal = function (p) {
+  const u = auth_(p), s = session_(p.sessionId);
+  access_(s, u);
+  if (s.statut === 'fermee') throw new Error('Session fermée.');
+  const t = text_(p.texte, MAX.texte);
+  if (!t) throw new Error('Proposition vide.');
+  insert('Propositions', { id: uid_(), sessionId: s.id, auteurId: u.id, texte: t, statut: 'nouvelle', createdAt: Date.now(), editedAt: '' });
+  return view_(s, u);
+};
+
+function ctx_(p, propId) {
+  const u = auth_(p);
+  const x = table('Propositions').filter(function (r) { return r.id === String(propId); })[0];
+  if (!x) throw new Error('Proposition introuvable.');
+  const s = session_(x.sessionId);
+  access_(s, u);
+  return { u: u, x: x, s: s, master: s.createurId === u.id, open: s.statut !== 'fermee',
+    blind: bool_(s.aveugle) && !bool_(s.revele) };
 }
 
-function jsonResponse(payload) {
-  return ContentService
-    .createTextOutput(JSON.stringify(payload))
-    .setMimeType(ContentService.MimeType.JSON);
-}
+H.editProposal = function (p) {
+  const c = ctx_(p, p.id);
+  if (!(c.master || (c.x.auteurId === c.u.id && c.open))) throw new Error('Modification non autorisée.');
+  const t = text_(p.texte, MAX.texte);
+  if (!t) throw new Error('Proposition vide.');
+  c.x.texte = t; c.x.editedAt = Date.now();
+  save('Propositions', c.x);
+  return view_(c.s, c.u);
+};
 
-function getSpreadsheet() {
-  return SpreadsheetApp.getActiveSpreadsheet();
-}
+H.setStatus = function (p) {
+  const c = ctx_(p, p.id);
+  if (!c.master) throw new Error('Réservé au maître de session.');
+  if (STATUTS.indexOf(p.statut) < 0) throw new Error('Statut invalide.');
+  c.x.statut = p.statut;
+  save('Propositions', c.x);
+  return view_(c.s, c.u);
+};
 
-function ensureSchema() {
-  const ss = getSpreadsheet();
-  const schemas = {
-    [SHEET_NAMES.USERS]: ['id', 'code', 'firstName', 'lastName', 'createdAt'],
-    [SHEET_NAMES.SESSIONS]: ['id', 'title', 'description', 'masterId', 'status', 'blindMode', 'anonymousAuthors', 'createdAt'],
-    [SHEET_NAMES.PROPOSALS]: ['id', 'sessionId', 'authorId', 'title', 'content', 'category', 'status', 'createdAt', 'updatedAt'],
-    [SHEET_NAMES.COMMENTS]: ['id', 'proposalId', 'sessionId', 'authorId', 'content', 'createdAt'],
-    [SHEET_NAMES.VOTES]: ['id', 'proposalId', 'sessionId', 'userId', 'createdAt']
-  };
+H.deleteProposal = function (p) {
+  const c = ctx_(p, p.id);
+  if (!(c.master || (c.x.auteurId === c.u.id && c.open))) throw new Error('Suppression non autorisée.');
+  const id = c.x.id;
+  removeWhere('Votes', function (v) { return v.propId === id; });
+  removeWhere('Commentaires', function (m) { return m.propId === id; });
+  removeWhere('Propositions', function (r) { return r.id === id; });
+  return view_(c.s, c.u);
+};
 
-  Object.keys(schemas).forEach(function (name) {
-    let sheet = ss.getSheetByName(name);
-    if (!sheet) {
-      sheet = ss.insertSheet(name);
-    }
-    const headers = schemas[name];
-    const firstRow = sheet.getRange(1, 1, 1, headers.length).getValues()[0];
-    const isEmpty = firstRow.every(function (v) { return v === ''; });
-    if (isEmpty) {
-      sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-      sheet.setFrozenRows(1);
-    }
-  });
-}
+H.toggleVote = function (p) {
+  const c = ctx_(p, p.id);
+  if (!c.open) throw new Error('Session fermée.');
+  if (c.blind) throw new Error('Les votes ouvrent à la révélation.');
+  const mine = table('Votes').filter(function (v) { return v.propId === c.x.id && v.participantId === c.u.id; });
+  if (mine.length) removeWhere('Votes', function (v) { return v.propId === c.x.id && v.participantId === c.u.id; });
+  else insert('Votes', { propId: c.x.id, participantId: c.u.id, createdAt: Date.now() });
+  return view_(c.s, c.u);
+};
 
-function readTable(sheetName) {
-  const sheet = getSpreadsheet().getSheetByName(sheetName);
-  const values = sheet.getDataRange().getValues();
-  if (values.length <= 1) return [];
-  const headers = values[0];
-  return values.slice(1)
-    .filter(function (row) { return row.some(function (cell) { return cell !== ''; }); })
-    .map(function (row, idx) {
-      const obj = { _rowIndex: idx + 2 };
-      headers.forEach(function (h, cIdx) {
-        obj[h] = row[cIdx];
-      });
-      return obj;
-    });
-}
+H.addComment = function (p) {
+  const c = ctx_(p, p.propId);
+  if (!c.open) throw new Error('Session fermée.');
+  if (c.blind) throw new Error('Les commentaires ouvrent à la révélation.');
+  const t = text_(p.texte, MAX.commentaire);
+  if (!t) throw new Error('Commentaire vide.');
+  insert('Commentaires', { id: uid_(), propId: c.x.id, auteurId: c.u.id, texte: t, createdAt: Date.now() });
+  return view_(c.s, c.u);
+};
 
-function generateUniqueCode(existingCodes) {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  for (let attempt = 0; attempt < 200; attempt++) {
-    let part1 = '';
-    let part2 = '';
-    for (let i = 0; i < 3; i++) {
-      part1 += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
-      part2 += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
-    }
-    const code = 'AG-' + part1 + '-' + part2;
-    if (existingCodes.indexOf(code) === -1) return code;
-  }
-  throw new Error('Impossible de générer un code unique.');
-}
+H.deleteComment = function (p) {
+  const u = auth_(p);
+  const m = table('Commentaires').filter(function (r) { return r.id === String(p.id); })[0];
+  if (!m) throw new Error('Commentaire introuvable.');
+  const x = table('Propositions').filter(function (r) { return r.id === m.propId; })[0];
+  const s = session_(x.sessionId);
+  access_(s, u);
+  if (!(m.auteurId === u.id || s.createurId === u.id)) throw new Error('Suppression non autorisée.');
+  removeWhere('Commentaires', function (r) { return r.id === m.id; });
+  return view_(s, u);
+};
 
-function createUser(firstName, lastName) {
-  const users = readTable(SHEET_NAMES.USERS);
-  const existingCodes = users.map(function (u) { return String(u.code).toUpperCase(); });
-  const code = generateUniqueCode(existingCodes);
-  const user = {
-    id: 'usr_' + Utilities.getUuid().slice(0, 8),
-    code: code,
-    firstName: firstName,
-    lastName: lastName,
-    createdAt: new Date().toISOString()
-  };
-  getSpreadsheet().getSheetByName(SHEET_NAMES.USERS).appendRow([
-    user.id, user.code, user.firstName, user.lastName, user.createdAt
-  ]);
-  return user;
-}
+H.myContributions = function (p) {
+  const u = auth_(p);
+  const sess = {}, props = {}, vc = {};
+  table('Sessions').forEach(function (s) { sess[s.id] = s; });
+  table('Propositions').forEach(function (x) { props[x.id] = x; });
+  const allVotes = table('Votes');
+  allVotes.forEach(function (v) { vc[v.propId] = (vc[v.propId] || 0) + 1; });
+  const ttl = function (id) { return sess[id] ? sess[id].titre : '(session supprimée)'; };
+  const blindOf = function (id) { const s = sess[id]; return !!s && bool_(s.aveugle) && !bool_(s.revele); };
+  const byDate = function (a, b) { return b.createdAt - a.createdAt; };
 
-function findUserByCode(code) {
-  const target = String(code || '').trim().toUpperCase();
-  const users = readTable(SHEET_NAMES.USERS);
-  return users.find(function (u) { return String(u.code).toUpperCase() === target; }) || null;
-}
+  const propositions = Object.keys(props).map(function (k) { return props[k]; })
+    .filter(function (x) { return x.auteurId === u.id; })
+    .map(function (x) {
+      return { id: x.id, sessionId: x.sessionId, session: ttl(x.sessionId), texte: x.texte, statut: x.statut,
+        votes: blindOf(x.sessionId) ? null : (vc[x.id] || 0), createdAt: +x.createdAt };
+    }).sort(byDate).slice(0, 200);
 
-function requireUser(code) {
-  const user = findUserByCode(code);
-  if (!user) {
-    throw new Error('Utilisateur non authentifié ou code invalide.');
-  }
-  return user;
-}
+  const commentaires = table('Commentaires').filter(function (c) { return c.auteurId === u.id; })
+    .map(function (c) {
+      const x = props[c.propId];
+      return { id: c.id, sessionId: x ? x.sessionId : '', session: x ? ttl(x.sessionId) : '—',
+        propTexte: x ? cut_(x.texte, 90) : '(proposition supprimée)', texte: c.texte, createdAt: +c.createdAt };
+    }).sort(byDate).slice(0, 200);
 
-function updateUserProfile(userId, firstName, lastName) {
-  const sheet = getSpreadsheet().getSheetByName(SHEET_NAMES.USERS);
-  const users = readTable(SHEET_NAMES.USERS);
-  const target = users.find(function (u) { return u.id === userId; });
-  if (!target) throw new Error('Utilisateur introuvable.');
-  sheet.getRange(target._rowIndex, 3).setValue(firstName);
-  sheet.getRange(target._rowIndex, 4).setValue(lastName);
-  return Object.assign({}, target, { firstName: firstName, lastName: lastName });
-}
+  const votes = allVotes.filter(function (v) { return v.participantId === u.id && props[v.propId]; })
+    .map(function (v) {
+      const x = props[v.propId];
+      return { propId: v.propId, sessionId: x.sessionId, session: ttl(x.sessionId), propTexte: cut_(x.texte, 90), createdAt: +v.createdAt };
+    }).sort(byDate).slice(0, 200);
 
-function createSession(masterUser, body) {
-  const session = {
-    id: 'ses_' + Utilities.getUuid().slice(0, 8),
-    title: String(body.title).trim(),
-    description: String(body.description || '').trim(),
-    masterId: masterUser.id,
-    status: 'open',
-    blindMode: Boolean(body.blindMode),
-    anonymousAuthors: Boolean(body.anonymousAuthors),
-    createdAt: new Date().toISOString()
-  };
-  getSpreadsheet().getSheetByName(SHEET_NAMES.SESSIONS).appendRow([
-    session.id, session.title, session.description, session.masterId,
-    session.status, session.blindMode, session.anonymousAuthors, session.createdAt
-  ]);
-  return session;
-}
-
-function getSessionRecord(sessionId) {
-  return readTable(SHEET_NAMES.SESSIONS).find(function (s) { return s.id === sessionId; }) || null;
-}
-
-function assertSessionMaster(sessionId, userId) {
-  const session = getSessionRecord(sessionId);
-  if (!session) throw new Error('Session introuvable.');
-  if (session.masterId !== userId) {
-    throw new Error('Seul le maître de session peut modifier ces paramètres.');
-  }
-  return session;
-}
-
-function updateSession(sessionId, body) {
-  const sheet = getSpreadsheet().getSheetByName(SHEET_NAMES.SESSIONS);
-  const current = assertSessionMaster(sessionId, body.masterId || getSessionRecord(sessionId).masterId);
-  const next = {
-    title: body.title !== undefined ? String(body.title).trim() : current.title,
-    description: body.description !== undefined ? String(body.description).trim() : current.description,
-    status: body.status !== undefined ? String(body.status).trim() : current.status,
-    blindMode: body.blindMode !== undefined ? Boolean(body.blindMode) : Boolean(current.blindMode),
-    anonymousAuthors: body.anonymousAuthors !== undefined ? Boolean(body.anonymousAuthors) : Boolean(current.anonymousAuthors)
-  };
-  sheet.getRange(current._rowIndex, 2).setValue(next.title);
-  sheet.getRange(current._rowIndex, 3).setValue(next.description);
-  sheet.getRange(current._rowIndex, 5).setValue(next.status);
-  sheet.getRange(current._rowIndex, 6).setValue(next.blindMode);
-  sheet.getRange(current._rowIndex, 7).setValue(next.anonymousAuthors);
-  return Object.assign({}, current, next);
-}
-
-function createProposal(sessionId, author, title, content, category) {
-  const now = new Date().toISOString();
-  const proposal = {
-    id: 'prp_' + Utilities.getUuid().slice(0, 8),
-    sessionId: sessionId,
-    authorId: author.id,
-    title: title,
-    content: content,
-    category: category || 'Général',
-    status: 'pending',
-    createdAt: now,
-    updatedAt: now
-  };
-  getSpreadsheet().getSheetByName(SHEET_NAMES.PROPOSALS).appendRow([
-    proposal.id, proposal.sessionId, proposal.authorId, proposal.title,
-    proposal.content, proposal.category, proposal.status, proposal.createdAt, proposal.updatedAt
-  ]);
-  return proposal;
-}
-
-function getProposalRecord(proposalId) {
-  return readTable(SHEET_NAMES.PROPOSALS).find(function (p) { return p.id === proposalId; }) || null;
-}
-
-function updateProposal(proposalId, body, isMaster) {
-  const sheet = getSpreadsheet().getSheetByName(SHEET_NAMES.PROPOSALS);
-  const current = getProposalRecord(proposalId);
-  if (!current) throw new Error('Proposition introuvable.');
-  const now = new Date().toISOString();
-  const next = {
-    title: body.title !== undefined ? String(body.title).trim() : current.title,
-    content: body.content !== undefined ? String(body.content).trim() : current.content,
-    category: body.category !== undefined ? String(body.category).trim() : current.category,
-    status: isMaster && body.status !== undefined ? String(body.status).trim() : current.status,
-    updatedAt: now
-  };
-  sheet.getRange(current._rowIndex, 4).setValue(next.title);
-  sheet.getRange(current._rowIndex, 5).setValue(next.content);
-  sheet.getRange(current._rowIndex, 6).setValue(next.category);
-  sheet.getRange(current._rowIndex, 7).setValue(next.status);
-  sheet.getRange(current._rowIndex, 9).setValue(next.updatedAt);
-  return Object.assign({}, current, next);
-}
-
-function toggleVote(proposalId, userId) {
-  const proposal = getProposalRecord(proposalId);
-  if (!proposal) throw new Error('Proposition introuvable.');
-  const sheet = getSpreadsheet().getSheetByName(SHEET_NAMES.VOTES);
-  const votes = readTable(SHEET_NAMES.VOTES);
-  const existing = votes.find(function (v) {
-    return v.proposalId === proposalId && v.userId === userId;
-  });
-  if (existing) {
-    sheet.deleteRow(existing._rowIndex);
-    return { voted: false };
-  }
-  const voteId = 'vot_' + Utilities.getUuid().slice(0, 8);
-  sheet.appendRow([voteId, proposalId, proposal.sessionId, userId, new Date().toISOString()]);
-  return { voted: true };
-}
-
-function addComment(proposalId, author, content) {
-  const proposal = getProposalRecord(proposalId);
-  if (!proposal) throw new Error('Proposition introuvable.');
-  const comment = {
-    id: 'cmt_' + Utilities.getUuid().slice(0, 8),
-    proposalId: proposalId,
-    sessionId: proposal.sessionId,
-    authorId: author.id,
-    content: content,
-    createdAt: new Date().toISOString()
-  };
-  getSpreadsheet().getSheetByName(SHEET_NAMES.COMMENTS).appendRow([
-    comment.id, comment.proposalId, comment.sessionId,
-    comment.authorId, comment.content, comment.createdAt
-  ]);
-  return comment;
-}
-
-function getBootstrapData(userCode) {
-  const users = readTable(SHEET_NAMES.USERS);
-  const sessions = readTable(SHEET_NAMES.SESSIONS);
-  const proposals = readTable(SHEET_NAMES.PROPOSALS);
-  const comments = readTable(SHEET_NAMES.COMMENTS);
-  const votes = readTable(SHEET_NAMES.VOTES);
-
-  const currentUser = userCode
-    ? users.find(function (u) { return String(u.code).toUpperCase() === userCode; }) || null
-    : null;
-
-  const userMap = {};
-  users.forEach(function (u) {
-    userMap[u.id] = {
-      id: u.id,
-      firstName: u.firstName,
-      lastName: u.lastName
-    };
-  });
-
-  const voteCounts = {};
-  const userVotedMap = {};
-  votes.forEach(function (v) {
-    voteCounts[v.proposalId] = (voteCounts[v.proposalId] || 0) + 1;
-    if (currentUser && v.userId === currentUser.id) {
-      userVotedMap[v.proposalId] = true;
-    }
-  });
-
-  const formattedSessions = sessions.map(function (s) {
-    const master = userMap[s.masterId] || { firstName: 'Maître', lastName: 'Session' };
-    const blindMode = Boolean(s.blindMode);
-    const anonymousAuthors = Boolean(s.anonymousAuthors);
-    const isMaster = Boolean(currentUser && currentUser.id === s.masterId);
-
-    const sessionProposals = proposals
-      .filter(function (p) { return p.sessionId === s.id; })
-      .map(function (p) {
-        const isAuthor = Boolean(currentUser && currentUser.id === p.authorId);
-        const hideContent = blindMode && !isMaster && !isAuthor;
-        const hideAuthor = anonymousAuthors && !isMaster && !isAuthor;
-        const authorInfo = userMap[p.authorId] || { firstName: 'Membre', lastName: '' };
-
-        const proposalComments = comments
-          .filter(function (c) { return c.proposalId === p.id; })
-          .map(function (c) {
-            const cAuthor = userMap[c.authorId] || { firstName: 'Membre', lastName: '' };
-            const hideCommentAuthor = anonymousAuthors && !isMaster && !(currentUser && currentUser.id === c.authorId);
-            return {
-              id: c.id,
-              proposalId: c.proposalId,
-              sessionId: c.sessionId,
-              authorId: c.authorId,
-              authorName: hideCommentAuthor ? 'Participant anonyme' : (cAuthor.firstName + ' ' + cAuthor.lastName).trim(),
-              content: c.content,
-              createdAt: c.createdAt
-            };
-          });
-
-        return {
-          id: p.id,
-          sessionId: p.sessionId,
-          authorId: p.authorId,
-          authorName: hideAuthor ? 'Participant anonyme' : (authorInfo.firstName + ' ' + authorInfo.lastName).trim(),
-          title: hideContent ? 'Proposition masquée (mode aveugle)' : p.title,
-          content: hideContent ? 'Le contenu sera révélé lorsque le maître de session désactivera le mode aveugle.' : p.content,
-          hiddenInBlindMode: hideContent,
-          category: p.category || 'Général',
-          status: p.status || 'pending',
-          votesCount: voteCounts[p.id] || 0,
-          votedByMe: Boolean(userVotedMap[p.id]),
-          comments: proposalComments,
-          createdAt: p.createdAt,
-          updatedAt: p.updatedAt
-        };
-      });
-
-    return {
-      id: s.id,
-      title: s.title,
-      description: s.description,
-      masterId: s.masterId,
-      masterName: (master.firstName + ' ' + master.lastName).trim(),
-      status: s.status || 'open',
-      blindMode: blindMode,
-      anonymousAuthors: anonymousAuthors,
-      createdAt: s.createdAt,
-      proposals: sessionProposals
-    };
-  });
-
-  return {
-    currentUser: currentUser,
-    sessions: formattedSessions
-  };
-}
-
-function getSessionPayload(sessionId, userCode) {
-  const data = getBootstrapData(userCode);
-  const session = data.sessions.find(function (s) { return s.id === sessionId; }) || null;
-  return {
-    currentUser: data.currentUser,
-    session: session
-  };
-}
+  return { propositions: propositions, commentaires: commentaires, votes: votes };
+};
